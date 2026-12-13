@@ -1,4 +1,4 @@
-name: Build Pro Keyboard APK
+name: Build Light Keyboard APK
 
 on:
   push:
@@ -32,11 +32,11 @@ jobs:
       - name: Get Dependencies
         run: flutter pub get
 
-      - name: Build APK
-        run: flutter build apk --release
+      - name: Build Split Release APKs
+        run: flutter build apk --release --split-per-abi
 
-      - name: Upload APK
+      - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: Pro-Keyboard-Release
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: Light-Keyboard-APKs
+          path: build/app/outputs/flutter-apk/app-*-release.apk
