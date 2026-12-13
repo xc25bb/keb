@@ -18,11 +18,8 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Grant Gradle Execute Permission
-        run: chmod +x gradlew || gradle --version
+      - name: Accept Android Licenses
+        run: yes | sdkmanager --licenses > /dev/null || true
 
       - name: Build Release APK
         run: gradle assembleRelease --no-daemon
