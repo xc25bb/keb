@@ -1,4 +1,4 @@
-herepackage com.pro.keyboard
+package com.pro.keyboard
 
 import android.content.ClipboardManager
 import android.content.Context
@@ -12,7 +12,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -21,7 +20,7 @@ class ProKeyboardService : InputMethodService() {
 
     private var isArabic = true
     private var isShift = false
-    private var activeTab = "KEYS" // KEYS, EMOJI, CLIPBOARD
+    private var activeTab = "KEYS"
     private val clipboardHistory = mutableListOf<String>()
     private lateinit var rootLayout: LinearLayout
 
@@ -49,9 +48,8 @@ class ProKeyboardService : InputMethodService() {
         super.onCreate()
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.addPrimaryClipChangedListener {
-            val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-            val enabled = prefs.getBoolean("flutter.kb_clipboard", true)
-            if (enabled) {
+            val prefs = getSharedPreferences("kb_prefs", Context.MODE_PRIVATE)
+            if (prefs.getBoolean("clipboard", true)) {
                 val text = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
                 if (!text.isNullOrBlank() && !clipboardHistory.contains(text)) {
                     clipboardHistory.add(0, text)
@@ -83,17 +81,17 @@ class ProKeyboardService : InputMethodService() {
     }
 
     private fun getThemeColors(): Triple<Int, Int, Int> {
-        val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-        return when (prefs.getLong("flutter.kb_theme", 0L).toInt()) {
-            1 -> Triple(Color.parseColor("#12121A"), Color.parseColor("#252535"), Color.WHITE) // ليلي
-            2 -> Triple(Color.parseColor("#2B2110"), Color.parseColor("#B8860B"), Color.WHITE) // ذهبي
-            else -> Triple(Color.parseColor("#E3F2FD"), Color.WHITE, Color.parseColor("#0D47A1")) // سماوي
+        val prefs = getSharedPreferences("kb_prefs", Context.MODE_PRIVATE)
+        return when (prefs.getInt("theme", 0)) {
+            1 -> Triple(Color.parseColor("#12121A"), Color.parseColor("#252535"), Color.WHITE)
+            2 -> Triple(Color.parseColor("#2B2110"), Color.parseColor("#B8860B"), Color.WHITE)
+            else -> Triple(Color.parseColor("#E3F2FD"), Color.WHITE, Color.parseColor("#0D47A1"))
         }
     }
 
     private fun vibrateKey() {
-        val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("flutter.kb_vibrate", true)) return
+        val prefs = getSharedPreferences("kb_prefs", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("vibrate", true)) return
         val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             vibrator.vibrate(VibrationEffect.createOneShot(22, VibrationEffect.DEFAULT_AMPLITUDE))
@@ -108,16 +106,15 @@ class ProKeyboardService : InputMethodService() {
         val (bgColor, keyColor, textColor) = getThemeColors()
         rootLayout.setBackgroundColor(bgColor)
 
-        // الشريط العلوي (أحرف / إيموجي / حافظة)
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(4, 2, 4, 8)
         }
 
-        topBar.addView(createTabButton("⌨️ أحرف", "KEYS", keyColor, textColor))
-        topBar.addView(createTabButton("😀 إيموجي", "EMOJI", keyColor, textColor))
-        topBar.addView(createTabButton("📋 الحافظة (${clipboardHistory.size})", "CLIPBOARD", keyColor, textColor))
+        topBar.addView(createTabButton("أحرف", "KEYS", keyColor, textColor))
+        topBar.addView(createTabButton("إيموجي", "EMOJI", keyColor, textColor))
+        topBar.addView(createTabButton("الحافظة (${clipboardHistory.size})", "CLIPBOARD", keyColor, textColor))
         rootLayout.addView(topBar)
 
         when (activeTab) {
@@ -148,10 +145,8 @@ class ProKeyboardService : InputMethodService() {
     }
 
     private fun renderKeysPanel(keyColor: Int, textColor: Int) {
-        val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-        val showNumbers = prefs.getBoolean("flutter.kb_numbers", true)
-
-        if (showNumbers) {
+        val prefs = getSharedPreferences("kb_prefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("numbers", true)) {
             rootLayout.addView(createKeyRow(numbersRow, keyColor, textColor))
         }
 
@@ -176,7 +171,6 @@ class ProKeyboardService : InputMethodService() {
             rootLayout.addView(rowLayout)
         }
 
-        // الصف السفلي (تبديل اللغة - مسافة - إدخال)
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, 4, 0, 0)
@@ -265,7 +259,7 @@ class ProKeyboardService : InputMethodService() {
 
         if (clipboardHistory.isEmpty()) {
             val emptyTxt = TextView(this).apply {
-                text = "الحافظة فارغة حالياً. انسخ أي نص ليظهر هنا تلقائياً."
+                text = "الحافظة فارغة حالياً."
                 setTextColor(textColor)
                 textSize = 15f
                 gravity = Gravity.CENTER
