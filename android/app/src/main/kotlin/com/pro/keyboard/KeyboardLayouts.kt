@@ -37,7 +37,7 @@ object KeyboardLayouts {
             KeySpec("ش")
         ),
         listOf(
-            KeySpec("ث"),
+            KeySpec("ئ"),
             KeySpec("ة", "ؤ"),
             KeySpec("و", "ء"),
             KeySpec("ر"),

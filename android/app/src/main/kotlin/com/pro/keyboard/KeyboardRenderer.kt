@@ -1,13 +1,16 @@
 package com.pro.keyboard
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -86,7 +89,7 @@ class KeyboardRenderer(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(4, 2, 4, 6)
 
-            addView(buildIconButton("⚙", palette.specialKeyColor, palette.textColor, 1f, h) {
+            addView(buildVectorButton(R.drawable.ic_settings, palette.specialKeyColor, palette.textColor, 1f, h) {
                 actions.onOpenAppSettings()
             })
             addView(buildIconButton(
@@ -98,8 +101,7 @@ class KeyboardRenderer(
             ) {
                 actions.onSwitchMode(if (mode == KeyboardMode.SYMBOLS) KeyboardMode.LETTERS else KeyboardMode.SYMBOLS)
             })
-            addView(buildIconButton(
-                "😀",
+            addView(buildVectorButton(R.drawable.ic_emoji,
                 if (mode == KeyboardMode.EMOJI) palette.accentColor else palette.specialKeyColor,
                 if (mode == KeyboardMode.EMOJI) Color.WHITE else palette.textColor,
                 1.1f,
@@ -107,8 +109,7 @@ class KeyboardRenderer(
             ) {
                 actions.onSwitchMode(if (mode == KeyboardMode.EMOJI) KeyboardMode.LETTERS else KeyboardMode.EMOJI)
             })
-            addView(buildIconButton(
-                "📋${ClipboardStore.count()}",
+            addView(buildVectorButton(R.drawable.ic_clipboard,
                 if (mode == KeyboardMode.CLIPBOARD) palette.accentColor else palette.specialKeyColor,
                 if (mode == KeyboardMode.CLIPBOARD) Color.WHITE else palette.textColor,
                 1.3f,
@@ -178,10 +179,10 @@ class KeyboardRenderer(
             }
 
             if (!isArabic && rowIndex == rows.lastIndex) {
-                rowLayout.addView(buildIconButton(
-                    text = if (isShift) "⬆" else "⇧",
-                    bgColor = palette.specialKeyColor,
-                    textColor = palette.textColor,
+                rowLayout.addView(buildVectorButton(
+                    icon = if (isShift) R.drawable.ic_caps else R.drawable.ic_shift,
+                    bgColor = if (isShift) palette.accentColor else palette.specialKeyColor,
+                    textColor = if (isShift) Color.WHITE else palette.textColor,
                     weight = 1.3f,
                     heightPx = keyHeight,
                     onClick = { actions.onToggleShift() }
@@ -208,8 +209,8 @@ class KeyboardRenderer(
 
             // زر المسح في جهة اليمين حسب الطلب
             if (rowIndex == rows.lastIndex) {
-                val delBtn = buildIconButton(
-                    text = "⌫",
+                val delBtn = buildVectorButton(
+                    icon = R.drawable.ic_delete,
                     bgColor = palette.specialKeyColor,
                     textColor = palette.textColor,
                     weight = 1.4f,
@@ -240,25 +241,25 @@ class KeyboardRenderer(
             addView(buildIconButton("123", palette.specialKeyColor, palette.textColor, 1.2f, keyHeight) {
                 actions.onSwitchMode(KeyboardMode.SYMBOLS)
             })
-            addView(buildIconButton("@?!", palette.specialKeyColor, palette.textColor, 1.25f, keyHeight) {
-                actions.onSwitchMode(KeyboardMode.SYMBOLS)
+            addView(buildVectorButton(R.drawable.ic_emoji, palette.specialKeyColor, palette.textColor, 1.25f, keyHeight) {
+                actions.onSwitchMode(KeyboardMode.EMOJI)
             })
             addView(buildIconButton(if (isArabic) "،" else ",", palette.keyColor, palette.textColor, 1.05f, keyHeight) {
                 actions.onCommitText(if (isArabic) "،" else ",")
             })
-            addView(buildIconButton("◄", palette.keyColor, palette.textColor, 1.05f, keyHeight) {
+            addView(buildVectorButton(R.drawable.ic_left, palette.keyColor, palette.textColor, 1.05f, keyHeight) {
                 actions.onMoveCursor(-1)
             })
-            addView(buildIconButton(if (isArabic) "مسافة" else "Space", palette.keyColor, palette.subTextColor, 3.3f, keyHeight) {
+            addView(buildVectorButton(R.drawable.ic_space, palette.keyColor, palette.subTextColor, 3.3f, keyHeight) {
                 actions.onCommitText(" ")
             })
-            addView(buildIconButton("►", palette.keyColor, palette.textColor, 1.05f, keyHeight) {
+            addView(buildVectorButton(R.drawable.ic_right, palette.keyColor, palette.textColor, 1.05f, keyHeight) {
                 actions.onMoveCursor(1)
             })
             addView(buildIconButton(".", palette.keyColor, palette.textColor, 1.05f, keyHeight) {
                 actions.onCommitText(".")
             })
-            addView(buildIconButton("⏎", palette.accentColor, Color.WHITE, 1.5f, keyHeight) {
+            addView(buildVectorButton(R.drawable.ic_enter, palette.accentColor, Color.WHITE, 1.5f, keyHeight) {
                 actions.onNewLine()
             })
         }
@@ -408,10 +409,7 @@ class KeyboardRenderer(
             layoutParams = LinearLayout.LayoutParams(0, heightPx, weight).apply {
                 setMargins(3, 0, 3, 0)
             }
-            background = GradientDrawable().apply {
-                setColor(bgColor)
-                cornerRadius = 12f
-            }
+            background = keyBackground(bgColor)
             setOnClickListener { v ->
                 actions.onKeyFeedback(v, mainText, vibrateOnly = false)
                 onTap()
@@ -453,6 +451,39 @@ class KeyboardRenderer(
         return frame
     }
 
+    private fun keyBackground(color: Int): RippleDrawable = RippleDrawable(
+        ColorStateList.valueOf(Color.argb(70, 128, 128, 160)),
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = 20f
+        },
+        null
+    )
+
+    private fun buildVectorButton(
+        icon: Int,
+        bgColor: Int,
+        textColor: Int,
+        weight: Float,
+        heightPx: Int,
+        onClick: () -> Unit
+    ): FrameLayout = FrameLayout(context).apply {
+        background = keyBackground(bgColor)
+        isClickable = true
+        layoutParams = LinearLayout.LayoutParams(0, heightPx, weight).apply {
+            setMargins(3, 0, 3, 0)
+        }
+        val size = (heightPx * 0.52f).toInt()
+        addView(ImageView(context).apply {
+            setImageResource(icon)
+            setColorFilter(textColor)
+        }, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+        setOnClickListener { v ->
+            actions.onKeyFeedback(v, null)
+            onClick()
+        }
+    }
+
     private fun buildIconButton(
         text: String,
         bgColor: Int,
@@ -468,10 +499,12 @@ class KeyboardRenderer(
             isAllCaps = false
             setPadding(0, 0, 0, 0)
             setTextColor(textColor)
-            background = GradientDrawable().apply {
-                setColor(bgColor)
-                cornerRadius = 12f
-            }
+            background = keyBackground(bgColor)
+            stateListAnimator = null
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = 0
             layoutParams = LinearLayout.LayoutParams(0, heightPx, weight).apply {
                 setMargins(3, 0, 3, 0)
             }

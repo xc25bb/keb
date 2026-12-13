@@ -163,7 +163,10 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
                 setPadding(24, 14, 24, 14)
-                setBackgroundColor(palette.previewBubbleColor)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(palette.previewBubbleColor)
+                    cornerRadius = 22f
+                }
             }
             val popup = PopupWindow(bubble, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, false)
             popup.showAsDropDown(view, 0, -140)

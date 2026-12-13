@@ -90,36 +90,36 @@ object KeyboardPrefs {
         return when (getThemeId(context)) {
             1 -> KeyboardThemePalette(
                 id = 1,
-                name = "أسود ذهبي",
-                backgroundColor = Color.parseColor("#14120E"),
-                keyColor = Color.parseColor("#26221A"),
-                specialKeyColor = Color.parseColor("#383020"),
-                textColor = Color.parseColor("#F5D77F"),
-                subTextColor = Color.parseColor("#C9A646"),
-                accentColor = Color.parseColor("#D4AF37"),
-                previewBubbleColor = Color.parseColor("#B8860B")
+                name = "زمردي",
+                backgroundColor = Color.parseColor("#0C1A18"),
+                keyColor = Color.parseColor("#17302C"),
+                specialKeyColor = Color.parseColor("#102421"),
+                textColor = Color.parseColor("#E8F7F2"),
+                subTextColor = Color.parseColor("#7FB5A6"),
+                accentColor = Color.parseColor("#12A884"),
+                previewBubbleColor = Color.parseColor("#0E8F70")
             )
             2 -> KeyboardThemePalette(
                 id = 2,
-                name = "أسود بسيط",
-                backgroundColor = Color.parseColor("#181A1F"),
-                keyColor = Color.parseColor("#2A2E37"),
-                specialKeyColor = Color.parseColor("#20242B"),
-                textColor = Color.parseColor("#F1F5F9"),
-                subTextColor = Color.parseColor("#94A3B8"),
-                accentColor = Color.parseColor("#1E88E5"),
-                previewBubbleColor = Color.parseColor("#1976D2")
+                name = "ليلي بنفسجي",
+                backgroundColor = Color.parseColor("#12121C"),
+                keyColor = Color.parseColor("#26263D"),
+                specialKeyColor = Color.parseColor("#1A1A2B"),
+                textColor = Color.parseColor("#EEEEFA"),
+                subTextColor = Color.parseColor("#9A9AC0"),
+                accentColor = Color.parseColor("#7C6CFF"),
+                previewBubbleColor = Color.parseColor("#6656E8")
             )
             else -> KeyboardThemePalette(
                 id = 0,
-                name = "سماوي iOS",
-                backgroundColor = Color.parseColor("#E6EAF0"),
+                name = "فجر فاتح",
+                backgroundColor = Color.parseColor("#ECEEF6"),
                 keyColor = Color.parseColor("#FFFFFF"),
-                specialKeyColor = Color.parseColor("#CBD2DC"),
-                textColor = Color.parseColor("#111827"),
-                subTextColor = Color.parseColor("#64748B"),
-                accentColor = Color.parseColor("#1E88E5"),
-                previewBubbleColor = Color.parseColor("#1E88E5")
+                specialKeyColor = Color.parseColor("#D5D9EA"),
+                textColor = Color.parseColor("#161A2E"),
+                subTextColor = Color.parseColor("#6B7192"),
+                accentColor = Color.parseColor("#5B4CF0"),
+                previewBubbleColor = Color.parseColor("#4A3CD6")
             )
         }
     }
