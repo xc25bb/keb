@@ -241,13 +241,6 @@ class MainActivity : AppCompatActivity() {
                 cornerRadius = 24f
             }
             addView(Switch(this@MainActivity).apply {
-                text = "إظهار الأرقام العلوية الصغيرة"
-                setTextColor(Color.parseColor("#1B1740"))
-                setPadding(0, 20, 0, 20)
-                isChecked = KeyboardPrefs.isMiniNumbersEnabled(this@MainActivity)
-                setOnCheckedChangeListener { _, v -> KeyboardPrefs.setMiniNumbersEnabled(this@MainActivity, v) }
-            })
-            addView(Switch(this@MainActivity).apply {
                 text = "اهتزاز عند لمس الأزرار والمسح السريع"
                 setTextColor(Color.parseColor("#1B1740"))
                 setPadding(0, 20, 0, 20)

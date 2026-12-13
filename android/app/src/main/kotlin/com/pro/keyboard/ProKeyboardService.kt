@@ -4,15 +4,18 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.text.InputType
+import android.view.KeyEvent
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.PopupWindow
 import android.widget.TextView
@@ -32,7 +35,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         renderer = KeyboardRenderer(this, this)
         deleteController = LongPressDeleteController(
             onSingleDelete = { onDelete() },
-            onFeedback = { vibrateOnly() }
+            onFeedback = { onVibrate() }
         )
 
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -65,12 +68,25 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        val type = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
+        mode = if (type == InputType.TYPE_CLASS_NUMBER || type == InputType.TYPE_CLASS_PHONE) {
+            KeyboardMode.NUMPAD
+        } else {
+            KeyboardMode.LETTERS
+        }
         if (::hostView.isInitialized) {
             refresh()
         }
     }
 
+    override fun onFinishInputView(finishingInput: Boolean) {
+        onHidePreview()
+        deleteController.release()
+        super.onFinishInputView(finishingInput)
+    }
+
     private fun refresh() {
+        onHidePreview()
         hostView.removeAllViews()
         hostView.addView(renderer.build(isArabic, isShift, mode))
     }
@@ -88,31 +104,40 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     }
 
     override fun onDelete() {
-        currentInputConnection?.deleteSurroundingText(1, 0)
+        // يحذف التحديد والإيموجي بشكل صحيح
+        sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
     }
 
-    override fun onNewLine() {
-        val ic = currentInputConnection ?: return
-        val sentAction = ic.performEditorAction(EditorInfo.IME_ACTION_SEARCH) ||
-            ic.performEditorAction(EditorInfo.IME_ACTION_SEND) ||
-            ic.performEditorAction(EditorInfo.IME_ACTION_GO)
-        if (!sentAction) {
-            ic.commitText("\n", 1)
+    private fun editorAction(): Int {
+        val options = currentInputEditorInfo?.imeOptions ?: return EditorInfo.IME_ACTION_NONE
+        if (options and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return EditorInfo.IME_ACTION_NONE
+        return options and EditorInfo.IME_MASK_ACTION
+    }
+
+    override fun isSearchField(): Boolean = editorAction() == EditorInfo.IME_ACTION_SEARCH
+
+    override fun onEnter() {
+        val action = editorAction()
+        if (action == EditorInfo.IME_ACTION_NONE || action == EditorInfo.IME_ACTION_UNSPECIFIED) {
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+        } else {
+            currentInputConnection?.performEditorAction(action)
         }
     }
 
     override fun onMoveCursor(delta: Int) {
-        val ic = currentInputConnection ?: return
-        val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
-        val currentPos = extracted?.selectionStart ?: return
-        val target = (currentPos + delta).coerceAtLeast(0)
-        ic.setSelection(target, target)
+        sendDownUpKeyEvents(if (delta < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
     }
 
-    override fun onToggleLanguage() {
-        isArabic = !isArabic
+    override fun onSetArabic(arabic: Boolean) {
+        isArabic = arabic
         isShift = false
+        mode = KeyboardMode.LETTERS
         refresh()
+    }
+
+    override fun onPickKeyboard() {
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
     }
 
     override fun onToggleShift() {
@@ -139,7 +164,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         refresh()
     }
 
-    private fun vibrateOnly() {
+    override fun onVibrate() {
         if (!KeyboardPrefs.isVibrateEnabled(this)) return
         val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -150,28 +175,32 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         }
     }
 
-    override fun onKeyFeedback(view: View, previewLabel: String?, vibrateOnly: Boolean) {
-        vibrateOnly()
-        if (vibrateOnly) return
-
-        if (previewLabel != null && previewLabel.length <= 3) {
-            val palette = KeyboardPrefs.getPalette(this)
-            previewPopup?.dismiss()
-            val bubble = TextView(this).apply {
-                text = previewLabel
-                textSize = 22f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                setPadding(24, 14, 24, 14)
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(palette.previewBubbleColor)
-                    cornerRadius = 22f
-                }
+    override fun onShowPreview(anchor: View, label: String) {
+        onHidePreview()
+        if (anchor.windowToken == null) return
+        val density = resources.displayMetrics.density
+        val width = maxOf((anchor.width * 1.6f).toInt(), (58 * density).toInt())
+        val height = (72 * density).toInt()
+        val palette = KeyboardPrefs.getPalette(this)
+        val bubble = TextView(this).apply {
+            text = label
+            textSize = 36f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(palette.previewBubbleColor)
+                cornerRadius = 10 * density
             }
-            val popup = PopupWindow(bubble, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, false)
-            popup.showAsDropDown(view, 0, -140)
-            previewPopup = popup
-            view.postDelayed({ popup.dismiss() }, 140)
         }
+        previewPopup = PopupWindow(bubble, width, height, false).apply {
+            isTouchable = false
+            isClippingEnabled = false
+            showAsDropDown(anchor, (anchor.width - width) / 2, -(anchor.height + height))
+        }
+    }
+
+    override fun onHidePreview() {
+        previewPopup?.dismiss()
+        previewPopup = null
     }
 }

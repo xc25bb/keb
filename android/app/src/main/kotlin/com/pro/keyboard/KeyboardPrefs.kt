@@ -34,17 +34,19 @@ object KeyboardPrefs {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putInt("font_size", size).apply()
     }
 
-    fun getKeyHeightPx(context: Context): Int = when (getKeyboardSize(context)) {
-        0 -> 96
-        2 -> 132
-        else -> 114
-    }
+    fun getKeyHeightPx(context: Context): Int = dp(context, when (getKeyboardSize(context)) {
+        0 -> 44
+        2 -> 58
+        else -> 51
+    })
 
-    fun getTopBarHeightPx(context: Context): Int = when (getKeyboardSize(context)) {
-        0 -> 72
-        2 -> 94
-        else -> 82
-    }
+    fun getTopBarHeightPx(context: Context): Int = dp(context, when (getKeyboardSize(context)) {
+        0 -> 40
+        2 -> 48
+        else -> 44
+    })
+
+    private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
 
     fun getKeyTextSizeSp(context: Context): Float = when (getFontSize(context)) {
         0 -> 15f

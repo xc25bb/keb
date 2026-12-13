@@ -5,513 +5,315 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-enum class KeyboardMode {
-    LETTERS,
-    SYMBOLS,
-    EMOJI,
-    CLIPBOARD
-}
+enum class KeyboardMode { LETTERS, SYMBOLS, SYMBOLS_MORE, NUMPAD, EMOJI, CLIPBOARD }
 
 interface KeyboardActions {
     fun onCommitText(text: String)
     fun onDelete()
-    fun onNewLine()
+    fun onEnter()
     fun onMoveCursor(delta: Int)
-    fun onToggleLanguage()
+    fun onSetArabic(arabic: Boolean)
     fun onToggleShift()
     fun onSwitchMode(mode: KeyboardMode)
     fun onOpenAppSettings()
+    fun onPickKeyboard()
     fun onClearClipboard()
-    fun onKeyFeedback(view: View, previewLabel: String?, vibrateOnly: Boolean = false)
+    fun onVibrate()
+    fun onShowPreview(anchor: View, label: String)
+    fun onHidePreview()
     fun onBindDeleteView(deleteView: View)
+    fun isSearchField(): Boolean
 }
 
-class KeyboardRenderer(
-    private val context: Context,
-    private val actions: KeyboardActions
-) {
+class KeyboardRenderer(private val context: Context, private val actions: KeyboardActions) {
 
-    fun build(
-        isArabic: Boolean,
-        isShift: Boolean,
-        mode: KeyboardMode
-    ): View {
-        val palette = KeyboardPrefs.getPalette(context)
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var p: KeyboardThemePalette
+    private var h = 0
+    private var arabic = true
 
-        val container = FrameLayout(context).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            setBackgroundColor(palette.backgroundColor)
+    private fun dp(v: Int) = (v * context.resources.displayMetrics.density).toInt()
+
+    fun build(isArabic: Boolean, isShift: Boolean, mode: KeyboardMode): View {
+        p = KeyboardPrefs.getPalette(context)
+        h = KeyboardPrefs.getKeyHeightPx(context)
+        arabic = isArabic
+        val root = column().apply {
+            // اتجاه ثابت حتى لا ينعكس الترتيب على الأجهزة العربية
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setBackgroundColor(p.backgroundColor)
+            setPadding(dp(3), dp(2), dp(3), dp(6))
         }
-
-        val root = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT
-            )
-            setPadding(6, 6, 6, 10)
-        }
-
-        root.addView(buildTopActionBar(palette, isArabic, mode))
-
+        root.addView(topBar(mode))
         when (mode) {
-            KeyboardMode.EMOJI -> root.addView(buildEmojiGrid(palette))
-            KeyboardMode.SYMBOLS -> root.addView(buildSymbolsGrid(palette))
-            KeyboardMode.CLIPBOARD -> root.addView(buildClipboardList(palette))
-            KeyboardMode.LETTERS -> root.addView(buildLettersGrid(palette, isArabic, isShift))
+            KeyboardMode.LETTERS -> letters(root, isShift)
+            KeyboardMode.SYMBOLS -> symbols(root, KeyboardLayouts.symbolRows, "=\\<", KeyboardMode.SYMBOLS_MORE)
+            KeyboardMode.SYMBOLS_MORE -> symbols(root, KeyboardLayouts.moreRows, "#!?", KeyboardMode.SYMBOLS)
+            KeyboardMode.NUMPAD -> numpad(root)
+            KeyboardMode.EMOJI -> emojis(root)
+            KeyboardMode.CLIPBOARD -> clipboard(root)
         }
-
-        container.addView(root)
-        return container
+        root.addView(bottomRow(mode))
+        return root
     }
 
-    private fun buildTopActionBar(
-        palette: KeyboardThemePalette,
-        isArabic: Boolean,
-        mode: KeyboardMode
-    ): LinearLayout {
-        val h = KeyboardPrefs.getTopBarHeightPx(context)
-        return LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(4, 2, 4, 6)
-
-            addView(buildVectorButton(R.drawable.ic_settings, palette.specialKeyColor, palette.textColor, 1f, h) {
-                actions.onOpenAppSettings()
-            })
-            addView(buildIconButton(
-                "123",
-                if (mode == KeyboardMode.SYMBOLS) palette.accentColor else palette.specialKeyColor,
-                if (mode == KeyboardMode.SYMBOLS) Color.WHITE else palette.textColor,
-                1.1f,
-                h
-            ) {
-                actions.onSwitchMode(if (mode == KeyboardMode.SYMBOLS) KeyboardMode.LETTERS else KeyboardMode.SYMBOLS)
-            })
-            addView(buildVectorButton(R.drawable.ic_emoji,
-                if (mode == KeyboardMode.EMOJI) palette.accentColor else palette.specialKeyColor,
-                if (mode == KeyboardMode.EMOJI) Color.WHITE else palette.textColor,
-                1.1f,
-                h
-            ) {
-                actions.onSwitchMode(if (mode == KeyboardMode.EMOJI) KeyboardMode.LETTERS else KeyboardMode.EMOJI)
-            })
-            addView(buildVectorButton(R.drawable.ic_clipboard,
-                if (mode == KeyboardMode.CLIPBOARD) palette.accentColor else palette.specialKeyColor,
-                if (mode == KeyboardMode.CLIPBOARD) Color.WHITE else palette.textColor,
-                1.3f,
-                h
-            ) {
-                actions.onSwitchMode(if (mode == KeyboardMode.CLIPBOARD) KeyboardMode.LETTERS else KeyboardMode.CLIPBOARD)
-            })
-            addView(buildIconButton(
-                "En",
-                if (!isArabic && mode == KeyboardMode.LETTERS) palette.accentColor else palette.specialKeyColor,
-                if (!isArabic && mode == KeyboardMode.LETTERS) Color.WHITE else palette.textColor,
-                1f,
-                h
-            ) {
-                if (isArabic) actions.onToggleLanguage()
-                actions.onSwitchMode(KeyboardMode.LETTERS)
-            })
-            addView(buildIconButton(
-                "ع",
-                if (isArabic && mode == KeyboardMode.LETTERS) palette.accentColor else palette.specialKeyColor,
-                if (isArabic && mode == KeyboardMode.LETTERS) Color.WHITE else palette.textColor,
-                1f,
-                h
-            ) {
-                if (!isArabic) actions.onToggleLanguage()
-                actions.onSwitchMode(KeyboardMode.LETTERS)
-            })
-        }
+    private fun column() = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
-    private fun buildLettersGrid(
-        palette: KeyboardThemePalette,
-        isArabic: Boolean,
-        isShift: Boolean
-    ): LinearLayout {
-        val grid = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        val keyHeight = KeyboardPrefs.getKeyHeightPx(context)
-
-        if (KeyboardPrefs.isMiniNumbersEnabled(context)) {
-            val numRow = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, 2, 0, 3)
-            }
-            KeyboardLayouts.topMiniNumbers.forEach { num ->
-                numRow.addView(buildKeyButton(
-                    mainText = num,
-                    secondaryText = null,
-                    bgColor = palette.keyColor,
-                    textColor = palette.textColor,
-                    subTextColor = palette.subTextColor,
-                    heightPx = (keyHeight * 0.68f).toInt(),
-                    weight = 1f,
-                    onTap = { actions.onCommitText(num) },
-                    onLongPress = null
-                ))
-            }
-            grid.addView(numRow)
-        }
-
-        val rows = if (isArabic) KeyboardLayouts.arabicRows else KeyboardLayouts.englishRows
-        rows.forEachIndexed { rowIndex, row ->
-            val rowLayout = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, 3, 0, 3)
-            }
-
-            if (!isArabic && rowIndex == rows.lastIndex) {
-                rowLayout.addView(buildVectorButton(
-                    icon = if (isShift) R.drawable.ic_caps else R.drawable.ic_shift,
-                    bgColor = if (isShift) palette.accentColor else palette.specialKeyColor,
-                    textColor = if (isShift) Color.WHITE else palette.textColor,
-                    weight = 1.3f,
-                    heightPx = keyHeight,
-                    onClick = { actions.onToggleShift() }
-                ))
-            }
-
-            row.forEach { spec ->
-                val label = if (!isArabic && isShift) spec.main.uppercase() else spec.main
-                val alt = spec.secondary
-                rowLayout.addView(buildKeyButton(
-                    mainText = label,
-                    secondaryText = alt,
-                    bgColor = palette.keyColor,
-                    textColor = palette.textColor,
-                    subTextColor = palette.subTextColor,
-                    heightPx = keyHeight,
-                    weight = spec.weight,
-                    onTap = { actions.onCommitText(label) },
-                    onLongPress = if (alt != null) {
-                        { actions.onCommitText(alt) }
-                    } else null
-                ))
-            }
-
-            // زر المسح في جهة اليمين حسب الطلب
-            if (rowIndex == rows.lastIndex) {
-                val delBtn = buildVectorButton(
-                    icon = R.drawable.ic_delete,
-                    bgColor = palette.specialKeyColor,
-                    textColor = palette.textColor,
-                    weight = 1.4f,
-                    heightPx = keyHeight,
-                    onClick = { actions.onDelete() }
-                )
-                actions.onBindDeleteView(delBtn)
-                rowLayout.addView(delBtn)
-            }
-
-            grid.addView(rowLayout)
-        }
-
-        grid.addView(buildBottomControlRow(palette, isArabic, keyHeight))
-        return grid
+    private fun row() = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(0, dp(3), 0, dp(3))
     }
 
-    // صف التحكم السفلي: 123 و @?! في اليسار، والأسهم والمسافة في الوسط، والإدخال/البحث في اليمين
-    private fun buildBottomControlRow(
-        palette: KeyboardThemePalette,
-        isArabic: Boolean,
-        keyHeight: Int
-    ): LinearLayout {
-        return LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 4, 0, 0)
-
-            addView(buildIconButton("123", palette.specialKeyColor, palette.textColor, 1.2f, keyHeight) {
-                actions.onSwitchMode(KeyboardMode.SYMBOLS)
-            })
-            addView(buildVectorButton(R.drawable.ic_emoji, palette.specialKeyColor, palette.textColor, 1.25f, keyHeight) {
-                actions.onSwitchMode(KeyboardMode.EMOJI)
-            })
-            addView(buildIconButton(if (isArabic) "،" else ",", palette.keyColor, palette.textColor, 1.05f, keyHeight) {
-                actions.onCommitText(if (isArabic) "،" else ",")
-            })
-            addView(buildVectorButton(R.drawable.ic_left, palette.keyColor, palette.textColor, 1.05f, keyHeight) {
-                actions.onMoveCursor(-1)
-            })
-            addView(buildVectorButton(R.drawable.ic_space, palette.keyColor, palette.subTextColor, 3.3f, keyHeight) {
-                actions.onCommitText(" ")
-            })
-            addView(buildVectorButton(R.drawable.ic_right, palette.keyColor, palette.textColor, 1.05f, keyHeight) {
-                actions.onMoveCursor(1)
-            })
-            addView(buildIconButton(".", palette.keyColor, palette.textColor, 1.05f, keyHeight) {
-                actions.onCommitText(".")
-            })
-            addView(buildVectorButton(R.drawable.ic_enter, palette.accentColor, Color.WHITE, 1.5f, keyHeight) {
-                actions.onNewLine()
-            })
-        }
+    private fun LinearLayout.space(weight: Float) {
+        addView(View(context), LinearLayout.LayoutParams(0, 1, weight))
     }
 
-    private fun buildSymbolsGrid(palette: KeyboardThemePalette): LinearLayout {
-        val grid = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        val keyHeight = KeyboardPrefs.getKeyHeightPx(context)
+    private fun digit(n: Int): String = if (arabic) "٠١٢٣٤٥٦٧٨٩"[n].toString() else n.toString()
 
-        KeyboardLayouts.symbolRows.forEach { row ->
-            val rowLayout = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, 3, 0, 3)
+    private fun topBar(mode: KeyboardMode): LinearLayout = row().apply {
+        val height = KeyboardPrefs.getTopBarHeightPx(context)
+        fun item(icon: Int, label: String?, active: Boolean, tap: () -> Unit) {
+            addView(key(label, icon, bg = if (active) p.specialKeyColor else p.backgroundColor,
+                fg = if (active) p.accentColor else p.textColor, height = height, tap = tap))
+        }
+        fun toggle(target: KeyboardMode) =
+            actions.onSwitchMode(if (mode == target) KeyboardMode.LETTERS else target)
+        item(R.drawable.ic_settings, null, false) { actions.onOpenAppSettings() }
+        item(R.drawable.ic_emoji, null, mode == KeyboardMode.EMOJI) { toggle(KeyboardMode.EMOJI) }
+        item(R.drawable.ic_clipboard, null, mode == KeyboardMode.CLIPBOARD) { toggle(KeyboardMode.CLIPBOARD) }
+        item(R.drawable.ic_keyboard, null, false) { actions.onPickKeyboard() }
+        item(0, "En", !arabic) { actions.onSetArabic(false) }
+        item(0, "ع", arabic) { actions.onSetArabic(true) }
+    }
+
+    private fun letters(root: LinearLayout, shift: Boolean) {
+        val rows = if (arabic) KeyboardLayouts.arabicRows else KeyboardLayouts.englishRows
+        rows.forEachIndexed { index, specs ->
+            val line = row()
+            val last = index == rows.lastIndex
+            if (!arabic && index == 1) line.space(0.5f)
+            if (!arabic && last) {
+                line.addView(key(null, if (shift) R.drawable.ic_caps else R.drawable.ic_shift, weight = 1.5f,
+                    bg = if (shift) p.accentColor else p.specialKeyColor,
+                    fg = if (shift) Color.WHITE else p.textColor) { actions.onToggleShift() })
             }
-            row.forEach { sym ->
-                rowLayout.addView(buildIconButton(sym, palette.keyColor, palette.textColor, 1f, keyHeight) {
-                    if (sym == "←") {
-                        actions.onSwitchMode(KeyboardMode.LETTERS)
-                    } else {
-                        actions.onCommitText(sym)
-                    }
+            specs.forEach { spec ->
+                val label = if (!arabic && shift) spec.main.uppercase() else spec.main
+                line.addView(key(label, hint = spec.secondary, preview = true, alt = spec.secondary) {
+                    actions.onCommitText(label)
                 })
             }
-            grid.addView(rowLayout)
+            if (!arabic && index == 1) line.space(0.5f)
+            if (last) line.addView(deleteKey(1.5f))
+            root.addView(line)
         }
-
-        grid.addView(buildBottomControlRow(palette, true, keyHeight))
-        return grid
     }
 
-    private fun buildEmojiGrid(palette: KeyboardThemePalette): LinearLayout {
-        val wrapper = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        val keyHeight = KeyboardPrefs.getKeyHeightPx(context)
-        val scroll = ScrollView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 460)
-        }
-        val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-
-        KeyboardLayouts.emojis.chunked(6).forEach { chunk ->
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, 3, 0, 3)
+    private fun symbols(root: LinearLayout, rows: List<List<String>>, switchLabel: String, other: KeyboardMode) {
+        val numbers = row()
+        (1..10).forEach { numbers.addView(charKey(digit(it % 10))) }
+        root.addView(numbers)
+        rows.forEachIndexed { index, symbols ->
+            val line = row()
+            val last = index == rows.lastIndex
+            if (last) line.addView(key(switchLabel, weight = 1.5f, bg = p.specialKeyColor) { actions.onSwitchMode(other) })
+            symbols.forEach { s ->
+                val shown = if (!arabic) s else when (s) { "?" -> "؟"; ";" -> "؛"; else -> s }
+                line.addView(charKey(shown))
             }
-            chunk.forEach { emoji ->
-                row.addView(buildIconButton(emoji, palette.keyColor, Color.BLACK, 1f, keyHeight) {
-                    actions.onCommitText(emoji)
-                })
-            }
-            box.addView(row)
+            if (last) line.addView(deleteKey(1.5f))
+            root.addView(line)
         }
-        scroll.addView(box)
-        wrapper.addView(scroll)
-        wrapper.addView(buildBottomControlRow(palette, true, keyHeight))
-        return wrapper
     }
 
-    private fun buildClipboardList(palette: KeyboardThemePalette): LinearLayout {
-        val wrapper = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        val keyHeight = KeyboardPrefs.getKeyHeightPx(context)
+    private fun numpad(root: LinearLayout) {
+        listOf(listOf("1", "2", "3", "+"), listOf("4", "5", "6", "-"),
+            listOf("7", "8", "9", "*"), listOf("/", "0", "=")).forEachIndexed { index, keys ->
+            val line = row()
+            keys.forEach { k -> line.addView(charKey(k.toIntOrNull()?.let { digit(it) } ?: k)) }
+            if (index == 3) line.addView(deleteKey(1f))
+            root.addView(line)
+        }
+    }
 
-        val header = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(8, 2, 8, 6)
+    private fun emojis(root: LinearLayout) {
+        val box = column()
+        KeyboardLayouts.emojis.chunked(8).forEach { chunk ->
+            val line = row()
+            chunk.forEach { e -> line.addView(key(e, bg = p.backgroundColor) { actions.onCommitText(e) }) }
+            repeat(8 - chunk.size) { line.space(1f) }
+            box.addView(line)
         }
-        val title = TextView(context).apply {
-            text = "سجل الحافظة"
-            textSize = 14f
-            setTextColor(palette.textColor)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val clearBtn = Button(context).apply {
-            text = "مسح الكل"
-            textSize = 12f
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                setColor(palette.accentColor)
-                cornerRadius = 14f
-            }
-            setOnClickListener { actions.onClearClipboard() }
-        }
-        header.addView(title)
-        header.addView(clearBtn)
-        wrapper.addView(header)
+        root.addView(ScrollView(context).apply { addView(box) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (h + dp(6)) * 3))
+    }
 
-        val scroll = ScrollView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 420)
+    private fun clipboard(root: LinearLayout) {
+        val list = column().apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        val items = ClipboardStore.getAll()
+        if (items.isNotEmpty()) {
+            list.addView(card("مسح الكل", p.accentColor, Color.WHITE) { actions.onClearClipboard() })
         }
-        val list = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(6, 4, 6, 8)
+        items.forEach { text -> list.addView(card(text, p.keyColor, p.textColor) { actions.onCommitText(text) }) }
+        if (items.isEmpty()) {
+            list.addView(card("لا توجد نصوص محفوظة. انسخ أي نص وسيظهر هنا.", p.backgroundColor, p.subTextColor) {})
         }
+        root.addView(ScrollView(context).apply { addView(list) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (h + dp(6)) * 3))
+    }
 
-        val saved = ClipboardStore.getAll()
-        if (saved.isEmpty()) {
-            list.addView(TextView(context).apply {
-                text = "لا توجد نصوص محفوظة بعد. انسخ أي نص وسيظهر هنا."
-                textSize = 14f
-                setTextColor(palette.subTextColor)
-                gravity = Gravity.CENTER
-                setPadding(16, 60, 16, 60)
-            })
+    private fun card(label: String, bg: Int, fg: Int, tap: () -> Unit) = TextView(context).apply {
+        text = label
+        textSize = 14f
+        maxLines = 2
+        setTextColor(fg)
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        background = keyBackground(bg)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) }
+        setOnClickListener { actions.onVibrate(); tap() }
+    }
+
+    private fun bottomRow(mode: KeyboardMode): LinearLayout = row().apply {
+        val special = p.specialKeyColor
+        val comma = if (arabic) "،" else ","
+        if (mode == KeyboardMode.LETTERS) {
+            addView(key(if (arabic) "@؟!" else "@?!", bg = special) { actions.onSwitchMode(KeyboardMode.SYMBOLS) })
         } else {
-            saved.forEach { item ->
-                list.addView(Button(context).apply {
-                    text = item
-                    maxLines = 2
-                    isAllCaps = false
-                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                    setTextColor(palette.textColor)
-                    setPadding(24, 16, 24, 16)
-                    background = GradientDrawable().apply {
-                        setColor(palette.keyColor)
-                        cornerRadius = 14f
-                    }
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { setMargins(0, 5, 0, 5) }
-                    setOnClickListener { actions.onCommitText(item) }
-                })
-            }
+            addView(key(if (arabic) "ابج" else "ABC", bg = special) { actions.onSwitchMode(KeyboardMode.LETTERS) })
         }
-
-        scroll.addView(list)
-        wrapper.addView(scroll)
-        wrapper.addView(buildBottomControlRow(palette, true, keyHeight))
-        return wrapper
-    }
-
-    private fun buildKeyButton(
-        mainText: String,
-        secondaryText: String?,
-        bgColor: Int,
-        textColor: Int,
-        subTextColor: Int,
-        heightPx: Int,
-        weight: Float,
-        onTap: () -> Unit,
-        onLongPress: (() -> Unit)?
-    ): FrameLayout {
-        val mainSp = KeyboardPrefs.getKeyTextSizeSp(context)
-        val subSp = KeyboardPrefs.getSubTextSizeSp(context)
-
-        val frame = FrameLayout(context).apply {
-            layoutParams = LinearLayout.LayoutParams(0, heightPx, weight).apply {
-                setMargins(3, 0, 3, 0)
-            }
-            background = keyBackground(bgColor)
-            setOnClickListener { v ->
-                actions.onKeyFeedback(v, mainText, vibrateOnly = false)
-                onTap()
-            }
-            if (onLongPress != null) {
-                setOnLongClickListener { v ->
-                    actions.onKeyFeedback(v, secondaryText ?: mainText, vibrateOnly = false)
-                    onLongPress()
-                    true
-                }
-            }
-        }
-
-        if (secondaryText != null) {
-            frame.addView(TextView(context).apply {
-                text = secondaryText
-                textSize = subSp
-                setTextColor(subTextColor)
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.TOP or Gravity.END
-                ).apply { setMargins(0, 4, 10, 0) }
-            })
-        }
-
-        frame.addView(TextView(context).apply {
-            text = mainText
-            textSize = if (heightPx < 88) mainSp - 2f else mainSp
-            setTextColor(textColor)
-            gravity = Gravity.CENTER
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                Gravity.CENTER
-            )
+        addView(key("123", bg = special, hint = "☺", onHold = { actions.onSwitchMode(KeyboardMode.EMOJI) }) {
+            actions.onSwitchMode(KeyboardMode.NUMPAD)
         })
-
-        return frame
+        val question = if (arabic) "؟" else "?"
+        addView(key(comma, hint = question, preview = true, alt = question) { actions.onCommitText(comma) })
+        addView(spaceKey())
+        if (mode == KeyboardMode.EMOJI || mode == KeyboardMode.CLIPBOARD) {
+            addView(deleteKey(1f))
+        } else {
+            addView(key(".", hint = "!", preview = true, alt = "!") { actions.onCommitText(".") })
+        }
+        val enterIcon = if (actions.isSearchField()) R.drawable.ic_search else R.drawable.ic_enter
+        addView(key(null, enterIcon, weight = 1.6f, bg = p.accentColor, fg = Color.WHITE) { actions.onEnter() })
     }
 
-    private fun keyBackground(color: Int): RippleDrawable = RippleDrawable(
+    private fun charKey(c: String) = key(c, preview = true) { actions.onCommitText(c) }
+
+    private fun deleteKey(weight: Float): View =
+        key(null, R.drawable.ic_delete, weight = weight, bg = p.specialKeyColor) {}
+            .also { actions.onBindDeleteView(it) }
+
+    // المسافة: ضغطة تكتب فراغ، والسحب يمين أو يسار يحرك المؤشر
+    private fun spaceKey(): View {
+        val view = key("‹     ${if (arabic) "العربية" else "English"}     ›", weight = 4.2f,
+            fg = p.subTextColor) {}
+        var lastX = 0f
+        var moved = false
+        view.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { lastX = e.x; moved = false; v.isPressed = true; actions.onVibrate() }
+                MotionEvent.ACTION_MOVE -> {
+                    val step = dp(14)
+                    while (e.x - lastX >= step) { actions.onMoveCursor(1); lastX += step; moved = true }
+                    while (lastX - e.x >= step) { actions.onMoveCursor(-1); lastX -= step; moved = true }
+                }
+                MotionEvent.ACTION_UP -> { v.isPressed = false; if (!moved) actions.onCommitText(" ") }
+                MotionEvent.ACTION_CANCEL -> v.isPressed = false
+            }
+            true
+        }
+        return view
+    }
+
+    private fun keyBackground(color: Int) = RippleDrawable(
         ColorStateList.valueOf(Color.argb(70, 128, 128, 160)),
-        GradientDrawable().apply {
-            setColor(color)
-            cornerRadius = 20f
-        },
+        GradientDrawable().apply { setColor(color); cornerRadius = dp(8).toFloat() },
         null
     )
 
-    private fun buildVectorButton(
-        icon: Int,
-        bgColor: Int,
-        textColor: Int,
-        weight: Float,
-        heightPx: Int,
-        onClick: () -> Unit
-    ): FrameLayout = FrameLayout(context).apply {
-        background = keyBackground(bgColor)
-        isClickable = true
-        layoutParams = LinearLayout.LayoutParams(0, heightPx, weight).apply {
-            setMargins(3, 0, 3, 0)
+    private fun key(
+        label: String?,
+        icon: Int = 0,
+        weight: Float = 1f,
+        bg: Int = p.keyColor,
+        fg: Int = p.textColor,
+        height: Int = h,
+        hint: String? = null,
+        preview: Boolean = false,
+        alt: String? = null,
+        onHold: (() -> Unit)? = null,
+        tap: () -> Unit
+    ): FrameLayout {
+        val frame = FrameLayout(context)
+        frame.background = keyBackground(bg)
+        frame.layoutParams = LinearLayout.LayoutParams(0, height, weight).apply { setMargins(dp(2), 0, dp(2), 0) }
+        if (label != null) {
+            val letterSize = KeyboardPrefs.getKeyTextSizeSp(context) + 3f
+            frame.addView(TextView(context).apply {
+                text = label
+                textSize = if (label.length > 2) 14f else letterSize
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                setTextColor(fg)
+            }, FrameLayout.LayoutParams(-1, -1))
+        } else {
+            frame.addView(ImageView(context).apply {
+                setImageResource(icon)
+                setColorFilter(fg)
+            }, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
         }
-        val size = (heightPx * 0.52f).toInt()
-        addView(ImageView(context).apply {
-            setImageResource(icon)
-            setColorFilter(textColor)
-        }, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
-        setOnClickListener { v ->
-            actions.onKeyFeedback(v, null)
-            onClick()
+        if (hint != null) {
+            frame.addView(TextView(context).apply {
+                text = hint
+                textSize = KeyboardPrefs.getSubTextSizeSp(context)
+                includeFontPadding = false
+                setTextColor(p.subTextColor)
+            }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT).apply { setMargins(0, dp(3), dp(4), 0) })
         }
-    }
 
-    private fun buildIconButton(
-        text: String,
-        bgColor: Int,
-        textColor: Int,
-        weight: Float,
-        heightPx: Int,
-        onClick: () -> Unit
-    ): Button {
-        val sp = (KeyboardPrefs.getKeyTextSizeSp(context) - 3.5f).coerceAtLeast(12f)
-        return Button(context).apply {
-            this.text = text
-            textSize = sp
-            isAllCaps = false
-            setPadding(0, 0, 0, 0)
-            setTextColor(textColor)
-            background = keyBackground(bgColor)
-            stateListAnimator = null
-            minWidth = 0
-            minimumWidth = 0
-            minHeight = 0
-            minimumHeight = 0
-            layoutParams = LinearLayout.LayoutParams(0, heightPx, weight).apply {
-                setMargins(3, 0, 3, 0)
-            }
-            setOnClickListener { v ->
-                actions.onKeyFeedback(v, text, vibrateOnly = false)
-                onClick()
-            }
+        var held = false
+        val holdTask = Runnable {
+            held = true
+            actions.onVibrate()
+            if (alt != null) actions.onShowPreview(frame, alt)
+            onHold?.invoke()
         }
+        // المعاينة المكبرة تبقى ظاهرة طالما الإصبع على الزر
+        frame.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    held = false
+                    v.isPressed = true
+                    actions.onVibrate()
+                    if (preview && label != null) actions.onShowPreview(v, label)
+                    if (alt != null || onHold != null) handler.postDelayed(holdTask, 350L)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(holdTask)
+                    v.isPressed = false
+                    actions.onHidePreview()
+                    if (e.actionMasked == MotionEvent.ACTION_UP) {
+                        if (!held) tap() else if (alt != null) actions.onCommitText(alt)
+                    }
+                }
+            }
+            true
+        }
+        return frame
     }
 }
