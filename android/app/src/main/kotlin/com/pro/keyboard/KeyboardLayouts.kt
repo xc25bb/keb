@@ -10,7 +10,6 @@ object KeyboardLayouts {
 
     val topMiniNumbers = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
 
-    // توزيع عربي واضح مع حروف بديلة علوية شائعة
     val arabicRows: List<List<KeySpec>> = listOf(
         listOf(
             KeySpec("ج", "٩"),
