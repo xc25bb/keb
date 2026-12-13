@@ -3,6 +3,7 @@ package com.pro.keyboard
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.VibrationEffect
@@ -11,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import android.widget.FrameLayout
 import android.widget.PopupWindow
 import android.widget.TextView
@@ -22,11 +24,16 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     private var mode = KeyboardMode.LETTERS
     private lateinit var hostView: FrameLayout
     private lateinit var renderer: KeyboardRenderer
+    private lateinit var deleteController: LongPressDeleteController
     private var previewPopup: PopupWindow? = null
 
     override fun onCreate() {
         super.onCreate()
         renderer = KeyboardRenderer(this, this)
+        deleteController = LongPressDeleteController(
+            onSingleDelete = { onDelete() },
+            onFeedback = { vibrateOnly() }
+        )
 
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.addPrimaryClipChangedListener {
@@ -37,6 +44,12 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        deleteController.release()
+        previewPopup?.dismiss()
+        super.onDestroy()
     }
 
     override fun onCreateInputView(): View {
@@ -62,6 +75,10 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         hostView.addView(renderer.build(isArabic, isShift, mode))
     }
 
+    override fun onBindDeleteView(deleteView: View) {
+        deleteController.attach(deleteView)
+    }
+
     override fun onCommitText(text: String) {
         currentInputConnection?.commitText(text, 1)
         if (!isArabic && isShift && mode == KeyboardMode.LETTERS) {
@@ -75,12 +92,18 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     }
 
     override fun onNewLine() {
-        currentInputConnection?.commitText("\n", 1)
+        val ic = currentInputConnection ?: return
+        val sentAction = ic.performEditorAction(EditorInfo.IME_ACTION_SEARCH) ||
+            ic.performEditorAction(EditorInfo.IME_ACTION_SEND) ||
+            ic.performEditorAction(EditorInfo.IME_ACTION_GO)
+        if (!sentAction) {
+            ic.commitText("\n", 1)
+        }
     }
 
     override fun onMoveCursor(delta: Int) {
         val ic = currentInputConnection ?: return
-        val extracted = ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)
+        val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
         val currentPos = extracted?.selectionStart ?: return
         val target = (currentPos + delta).coerceAtLeast(0)
         ic.setSelection(target, target)
@@ -116,16 +139,20 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         refresh()
     }
 
-    override fun onKeyFeedback(view: View, previewLabel: String?) {
-        if (KeyboardPrefs.isVibrateEnabled(this)) {
-            val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator.vibrate(VibrationEffect.createOneShot(20, VibrationEffect.DEFAULT_AMPLITUDE))
-            } else {
-                @Suppress("DEPRECATION")
-                vibrator.vibrate(20)
-            }
+    private fun vibrateOnly() {
+        if (!KeyboardPrefs.isVibrateEnabled(this)) return
+        val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            vibrator.vibrate(VibrationEffect.createOneShot(18, VibrationEffect.DEFAULT_AMPLITUDE))
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(18)
         }
+    }
+
+    override fun onKeyFeedback(view: View, previewLabel: String?, vibrateOnly: Boolean) {
+        vibrateOnly()
+        if (vibrateOnly) return
 
         if (previewLabel != null && previewLabel.length <= 3) {
             val palette = KeyboardPrefs.getPalette(this)
@@ -133,7 +160,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
             val bubble = TextView(this).apply {
                 text = previewLabel
                 textSize = 22f
-                setTextColor(android.graphics.Color.WHITE)
+                setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
                 setPadding(24, 14, 24, 14)
                 setBackgroundColor(palette.previewBubbleColor)
