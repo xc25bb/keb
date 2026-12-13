@@ -2,7 +2,7 @@ package com.pro.keyboard
 
 object ClipboardStore {
     private val items = mutableListOf<String>()
-    private const val MAX_ITEMS = 30
+    private const val MAX_ITEMS = 35
 
     fun add(text: String?): Boolean {
         if (text.isNullOrBlank()) return false
