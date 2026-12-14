@@ -28,7 +28,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-enum class KeyboardMode { LETTERS, SYMBOLS, SYMBOLS_MORE, NUMPAD, EMOJI, CLIPBOARD, DECOR }
+enum class KeyboardMode { LETTERS, SYMBOLS, SYMBOLS_MORE, NUMPAD, EMOJI, CLIPBOARD, DECOR, CALC }
 
 interface KeyboardActions {
     fun onCommitText(text: String)
@@ -54,6 +54,7 @@ interface KeyboardActions {
     fun onPickEmoji(emoji: String)
     fun onToggleTranslate()
     fun onVoice()
+    fun onSwipeSpace(delta: Int)
     fun onApplyTranslation()
     fun onApplyDecor(styled: String)
 }
@@ -67,6 +68,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
     private var cachedAt = -1L
     private var cachedImage: Bitmap? = null
     private var emojiTab = 1
+    private var expression = ""
     private var translating = false
     private var translation: TextView? = null
     private lateinit var top: FrameLayout
@@ -104,8 +106,9 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
             KeyboardMode.NUMPAD -> numpad(root)
             KeyboardMode.EMOJI -> emojis(root)
             KeyboardMode.CLIPBOARD -> clipboard(root)
+            KeyboardMode.CALC -> calculator(root)
         }
-        if (mode != KeyboardMode.NUMPAD) root.addView(bottomRow(mode))
+        if (mode != KeyboardMode.NUMPAD && mode != KeyboardMode.CALC) root.addView(bottomRow(mode))
         return root
     }
 
@@ -136,7 +139,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         }
         fun toggle(target: KeyboardMode) =
             actions.onSwitchMode(if (mode == target) KeyboardMode.LETTERS else target)
-        if (on("tb_decor")) item(R.drawable.ic_decor, null, mode == KeyboardMode.DECOR) { toggle(KeyboardMode.DECOR) }
+        if (on("tb_calc")) item(R.drawable.ic_calc, null, mode == KeyboardMode.CALC) { toggle(KeyboardMode.CALC) }
         item(R.drawable.ic_settings, null, false) { actions.onOpenAppSettings() }
         if (on("tb_emoji")) item(R.drawable.ic_emoji, null, mode == KeyboardMode.EMOJI) { toggle(KeyboardMode.EMOJI) }
         if (on("tb_clipboard")) item(R.drawable.ic_clipboard, null, mode == KeyboardMode.CLIPBOARD) { toggle(KeyboardMode.CLIPBOARD) }
@@ -184,9 +187,6 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
     }
 
     private fun symbols(root: LinearLayout, rows: List<List<String>>, switchLabel: String, other: KeyboardMode) {
-        val numbers = row()
-        (1..10).reversed().forEach { numbers.addView(charKey(digit(it % 10))) }
-        root.addView(numbers)
         rows.forEachIndexed { index, symbols ->
             val line = row()
             val last = index == rows.lastIndex
@@ -234,6 +234,44 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         line(end, key("␣", bg = special) { actions.onCommitText(" ") })
         line(end, key(null, R.drawable.ic_enter, bg = p.accentColor, fg = Color.WHITE) { actions.onEnter() })
         root.addView(board)
+    }
+
+    private fun calculator(root: LinearLayout) {
+        val screen = card("", p.keyColor, p.textColor) {}
+        screen.textSize = 22f
+        screen.gravity = Gravity.RIGHT
+        fun show() {
+            val result = Calculator.calculate(expression)
+            screen.text = if (expression.isEmpty()) "0" else
+                expression + (if (result != null) "  =  $result" else "")
+        }
+        show()
+        root.addView(screen)
+        listOf("7 8 9 ÷", "4 5 6 ×", "1 2 3 -", ". 0 ⌫ +").forEach { keys ->
+            val line = row()
+            keys.split(" ").forEach { k ->
+                val special = k !in "0123456789."
+                line.addView(key(k, bg = if (special) p.specialKeyColor else p.keyColor) {
+                    expression = if (k == "⌫") expression.dropLast(1) else (expression + k).takeLast(40)
+                    show()
+                })
+            }
+            root.addView(line)
+        }
+        val actionsRow = row()
+        actionsRow.addView(key(if (arabic) "ابج" else "ABC", bg = p.specialKeyColor) {
+            actions.onSwitchMode(KeyboardMode.LETTERS)
+        })
+        actionsRow.addView(key("C", bg = p.specialKeyColor) { expression = ""; show() })
+        actionsRow.addView(key("إرسال العملية", weight = 2f, bg = p.accentColor, fg = Color.WHITE) {
+            val result = Calculator.calculate(expression)
+            if (result != null) actions.onCommitText("$expression=$result")
+        })
+        actionsRow.addView(key("إرسال الناتج", weight = 2f, bg = p.accentColor, fg = Color.WHITE) {
+            val result = Calculator.calculate(expression)
+            if (result != null) actions.onCommitText(result)
+        })
+        root.addView(actionsRow)
     }
 
     private fun emojis(root: LinearLayout) {
@@ -395,8 +433,9 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
 
     // المسافة: ضغطة = فراغ، سحب = تبديل اللغة، ضغط مطول = المايك
     private fun spaceKey(): View {
-        val view = key(null, R.drawable.ic_mic, weight = 4.2f, fg = p.subTextColor,
-            hint = if (arabic) "ع" else "En") {}
+        val style = KeyboardPrefs.getInt(context, "style", 0)
+        val view = key(if (arabic && style > 0) "‹  زخرفة $style  ›" else null, R.drawable.ic_mic,
+            weight = 4.2f, fg = p.subTextColor, hint = if (arabic) "ع" else "En") {}
         var startX = 0f
         var held = false
         val hold = Runnable {
@@ -418,7 +457,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
                     handler.removeCallbacks(hold)
                     press(v, false)
                     if (!held) {
-                        if (Math.abs(e.x - startX) > dp(48)) actions.onSetArabic(!arabic)
+                        if (Math.abs(e.x - startX) > dp(36)) actions.onSwipeSpace(if (e.x > startX) 1 else -1)
                         else actions.onCommitText(" ")
                     }
                 }
@@ -545,10 +584,10 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
                     press(v, true)
                     actions.onVibrate()
                     if (preview && label != null) actions.onShowPreview(v, label)
-                    if (vars != null || onHold != null) handler.postDelayed(holdTask, 350L)
+                    if (vars != null || onHold != null) handler.postDelayed(holdTask, 250L)
                 }
                 MotionEvent.ACTION_MOVE -> if (held && vars != null) {
-                    if (Math.abs(e.x - downX) > dp(12) || Math.abs(e.y - downY) > dp(12)) slid = true
+                    if (Math.abs(e.x - downX) > dp(6) || Math.abs(e.y - downY) > dp(6)) slid = true
                     if (slid) actions.onMoveVariant(e.x, e.y)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {

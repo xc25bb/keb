@@ -146,7 +146,10 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     }
 
     private fun learnCurrent() {
-        if (canLearn()) Suggestions.learn(this, previousWord(), currentWord())
+        // لا نتعلم الكلمات المزخرفة
+        if (canLearn() && KeyboardPrefs.getInt(this, "style", 0) == 0) {
+            Suggestions.learn(this, previousWord(), currentWord())
+        }
     }
 
     private fun updateBars() {
@@ -162,7 +165,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
                 val words = when {
                     result != null -> listOf("=$result")
                     fieldExtras().isNotEmpty() -> fieldExtras()
-                    KeyboardPrefs.flag(this, "suggest") -> Suggestions.get(this, word, previous, isArabic)
+                    KeyboardPrefs.flag(this, "suggest") && KeyboardPrefs.getInt(this, "style", 0) == 0 -> Suggestions.get(this, word, previous, isArabic)
                     else -> emptyList()
                 }
                 val emojis = if (KeyboardPrefs.flag(this, "emojiSuggest"))
@@ -317,18 +320,25 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         variantItems = items
         variantIndex = 0
         variantColumns = minOf(items.size, 7)
-        variantCell = minOf((46 * density).toInt(), screen / variantColumns)
+        val pad = (6 * density).toInt()
+        variantCell = minOf((40 * density).toInt(), (screen - pad * 2) / variantColumns)
         val rows = (items.size + variantColumns - 1) / variantColumns
         val palette = KeyboardPrefs.getPalette(this)
         val grid = GridLayout(this).apply {
             columnCount = variantColumns
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setBackgroundColor(palette.specialKeyColor)
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                setColor(solid(palette.specialKeyColor, palette.backgroundColor))
+                cornerRadius = 14 * density
+                setStroke(maxOf(1, density.toInt()), palette.accentColor)
+            }
+            elevation = 8 * density
         }
         variantViews = items.map { item ->
             TextView(this).apply {
                 text = item
-                textSize = 22f
+                textSize = 19f
                 gravity = Gravity.CENTER
                 setTextColor(palette.textColor)
                 grid.addView(this, ViewGroup.LayoutParams(variantCell, variantCell))
@@ -338,13 +348,14 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         anchor.getLocationInWindow(location)
         anchorX = location[0]
         anchorY = location[1]
-        val width = variantColumns * variantCell
+        val width = variantColumns * variantCell + pad * 2
+        val tall = rows * variantCell + pad * 2
         variantLeft = (anchorX + (anchor.width - width) / 2).coerceIn(0, maxOf(0, screen - width))
-        variantTop = anchorY - rows * variantCell - (6 * density).toInt()
-        previewPopup = PopupWindow(grid, width, rows * variantCell, false).apply {
+        variantTop = anchorY - tall - (4 * density).toInt()
+        previewPopup = PopupWindow(grid, width, tall, false).apply {
             isTouchable = false
             isClippingEnabled = false
-            showAtLocation(anchor, Gravity.NO_GRAVITY, variantLeft, variantTop)
+            runCatching { showAtLocation(anchor, Gravity.NO_GRAVITY, variantLeft, variantTop) }
         }
         highlight()
     }
@@ -352,7 +363,10 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     private fun highlight() {
         val palette = KeyboardPrefs.getPalette(this)
         variantViews.forEachIndexed { i, view ->
-            view.setBackgroundColor(if (i == variantIndex) palette.accentColor else Color.TRANSPARENT)
+            view.background = if (i != variantIndex) null else GradientDrawable().apply {
+                setColor(palette.accentColor)
+                cornerRadius = 10 * resources.displayMetrics.density
+            }
             view.setTextColor(if (i == variantIndex) Color.WHITE else palette.textColor)
         }
     }
@@ -360,10 +374,14 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     override fun onMoveVariant(x: Float, y: Float) {
         if (variantItems.isEmpty()) return
         val rows = (variantItems.size + variantColumns - 1) / variantColumns
-        val column = ((anchorX + x - variantLeft) / variantCell).toInt().coerceIn(0, variantColumns - 1)
-        val row = ((anchorY + y - variantTop) / variantCell).toInt().coerceIn(0, rows - 1)
-        variantIndex = (row * variantColumns + column).coerceAtMost(variantItems.lastIndex)
-        highlight()
+        val pad = (6 * resources.displayMetrics.density).toInt()
+        val column = ((anchorX + x - variantLeft - pad) / variantCell).toInt().coerceIn(0, variantColumns - 1)
+        val row = ((anchorY + y - variantTop - pad) / variantCell).toInt().coerceIn(0, rows - 1)
+        val index = (row * variantColumns + column).coerceAtMost(variantItems.lastIndex)
+        if (index != variantIndex) {
+            variantIndex = index
+            highlight()
+        }
     }
 
     override fun onPickVariant(): String? = variantItems.getOrNull(variantIndex)
@@ -379,7 +397,12 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString() ?: ""
         val afterWord = before.length == 2 && before[1] == ' ' && before[0].isLetter()
         val now = System.currentTimeMillis()
-        var output = text
+        val style = KeyboardPrefs.getInt(this, "style", 0)
+        var output = if (isArabic && style > 0 && !isPassword() && fieldExtras().isEmpty()) {
+            LiveStyles.apply(style, text, currentInputConnection?.getTextBeforeCursor(6, 0)?.toString() ?: "")
+        } else {
+            text
+        }
         if (afterWord && fieldExtras().isEmpty()) {
             if (text == " " && now - lastSpace < 500 && KeyboardPrefs.flag(this, "doubleSpace")) {
                 currentInputConnection?.deleteSurroundingText(1, 0)
@@ -435,6 +458,20 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         sendDownUpKeyEvents(if (delta < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN)
     }
 
+    // السحب على المسافة: عربي، ثم زخرفة 1 إلى 5، ثم English
+    override fun onSwipeSpace(delta: Int) {
+        val state = if (!isArabic) 6 else KeyboardPrefs.getInt(this, "style", 0)
+        val next = (state + delta + 7) % 7
+        isArabic = next < 6
+        KeyboardPrefs.setInt(this, "style", if (next in 1..5) next else 0)
+        isShift = false
+        mode = KeyboardMode.LETTERS
+        refresh()
+    }
+
+    private fun solid(color: Int, base: Int): Int =
+        androidx.core.graphics.ColorUtils.compositeColors(color, base)
+
     override fun onPickKeyboard() {
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
     }
@@ -481,12 +518,12 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         if (anchor.windowToken == null) return
         val density = resources.displayMetrics.density
         val zoom = 0.6f + KeyboardPrefs.getInt(this, "popupSize", 50) / 125f
-        val width = maxOf((anchor.width * 1.6f * zoom).toInt(), (58 * density * zoom).toInt())
-        val height = (72 * density * zoom).toInt()
+        val width = maxOf((anchor.width * 1.3f * zoom).toInt(), (46 * density * zoom).toInt())
+        val height = (56 * density * zoom).toInt()
         val palette = KeyboardPrefs.getPalette(this)
         val bubble = TextView(this).apply {
             text = label
-            textSize = 36f * zoom
+            textSize = 28f * zoom
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
@@ -497,7 +534,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         previewPopup = PopupWindow(bubble, width, height, false).apply {
             isTouchable = false
             isClippingEnabled = false
-            showAsDropDown(anchor, (anchor.width - width) / 2, -(anchor.height + height))
+            runCatching { showAsDropDown(anchor, (anchor.width - width) / 2, -(anchor.height + height)) }
         }
     }
 

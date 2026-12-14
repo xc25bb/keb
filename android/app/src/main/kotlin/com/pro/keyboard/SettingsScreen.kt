@@ -43,7 +43,7 @@ internal fun MainActivity.settingsPage(body: LinearLayout) {
         item(R.drawable.ic_translate, "اللغات ولوحة المفاتيح") { open(1) }
         item(R.drawable.ic_bell, "الأصوات والاهتزاز") { open(4) }
         item(R.drawable.ic_check, "مساعد الكتابة") { open(2) }
-        item(R.drawable.ic_decor, "الشريط العلوي") { open(3) }
+        item(R.drawable.ic_keyboard, "الشريط العلوي") { open(3) }
     }
     heading(body, "المظهر")
     group(body).apply {

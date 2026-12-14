@@ -101,10 +101,13 @@ internal fun MainActivity.themesPage(body: LinearLayout) {
     val tools = row()
     fun tool(res: Int, title: String, action: () -> Unit) {
         val item = column()
-        item.gravity = Gravity.CENTER
         item.setPadding(0, dp(14), 0, dp(8))
-        item.addView(icon(res, sky, 30))
-        item.addView(label(title, SMALL, gray))
+        val picture = icon(res, sky, 30)
+        (picture.layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL
+        item.addView(picture)
+        val caption = label(title, SMALL, gray)
+        caption.gravity = Gravity.CENTER
+        item.addView(caption, LinearLayout.LayoutParams(-1, -2))
         item.setOnClickListener { action() }
         tools.addView(item, weighted())
     }

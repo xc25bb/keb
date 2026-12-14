@@ -41,6 +41,6 @@ internal fun MainActivity.toolbarPage(body: LinearLayout) {
         toggle(R.drawable.ic_translate, "الترجمة", "tb_translate")
         toggle(R.drawable.ic_clipboard, "الحافظة", "tb_clipboard")
         toggle(R.drawable.ic_emoji, "الإيموجي", "tb_emoji")
-        toggle(R.drawable.ic_decor, "الزخرفة", "tb_decor")
+        toggle(R.drawable.ic_calc, "الآلة الحاسبة", "tb_calc")
     }
 }

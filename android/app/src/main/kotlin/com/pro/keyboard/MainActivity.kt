@@ -153,6 +153,12 @@ class MainActivity : AppCompatActivity() {
         setTextColor(color)
         background = box(fill, 30)
         stateListAnimator = null
+        gravity = Gravity.CENTER
+        textAlignment = View.TEXT_ALIGNMENT_CENTER
+        includeFontPadding = false
+        minWidth = 0
+        minimumWidth = 0
+        setPadding(dp(18), 0, dp(18), 0)
         setOnClickListener { action() }
     }
 
@@ -209,9 +215,10 @@ class MainActivity : AppCompatActivity() {
         titles.forEachIndexed { i, title ->
             val color = if (i == tab) sky else gray
             val item = column().apply {
-                gravity = Gravity.CENTER
-                addView(icon(icons[i], color))
-                addView(label(title, SMALL, color))
+                addView(icon(icons[i], color).apply {
+                    (layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL
+                })
+                addView(label(title, SMALL, color).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2))
                 setOnClickListener { tab = i; inner = 0; scroll = null; render() }
             }
             nav.addView(item, weighted())
