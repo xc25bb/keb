@@ -30,6 +30,11 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     private lateinit var renderer: KeyboardRenderer
     private lateinit var deleteController: LongPressDeleteController
     private var previewPopup: PopupWindow? = null
+    private var translateOn = false
+    private var translatedFrom = ""
+    private var translated: String? = null
+    private val translateHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var translateTask: Runnable? = null
     private var variantViews: List<TextView> = emptyList()
     private var variantItems: List<String> = emptyList()
     private var variantIndex = 0
@@ -78,6 +83,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        if (!restarting) translateOn = false
         val type = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
         mode = if (type == InputType.TYPE_CLASS_NUMBER || type == InputType.TYPE_CLASS_PHONE) {
             KeyboardMode.NUMPAD
@@ -98,7 +104,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     private fun refresh() {
         onHidePreview()
         hostView.removeAllViews()
-        hostView.addView(renderer.build(isArabic, isShift, mode))
+        hostView.addView(renderer.build(isArabic, isShift, mode, translateOn))
         updateBars()
     }
 
@@ -118,12 +124,86 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
 
     private fun currentWord(): String = lineBeforeCursor().takeLastWhile { it.isLetter() || it in '\u064B'..'\u0652' }
 
+    private fun canLearn(): Boolean = !isPassword() &&
+        ((currentInputEditorInfo?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
+
+    private fun wordsBefore(): List<String> =
+        lineBeforeCursor().split(' ', '.', '،', ',', '؟', '?', '!').filter { it.isNotEmpty() }
+
+    private fun previousWord(): String {
+        val words = wordsBefore()
+        return (if (currentWord().isEmpty()) words.lastOrNull() else words.getOrNull(words.size - 2)) ?: ""
+    }
+
+    private fun learnCurrent() {
+        if (canLearn()) Suggestions.learn(this, previousWord(), currentWord())
+    }
+
     private fun updateBars() {
         if (mode == KeyboardMode.DECOR) {
             renderer.setDecor(if (isPassword()) "" else lineBeforeCursor())
         } else if (mode == KeyboardMode.LETTERS) {
-            renderer.setSuggestions(if (isPassword()) emptyList() else Suggestions.get(this, currentWord()))
+            if (isPassword()) {
+                renderer.setSuggestions(emptyList(), emptyList())
+            } else {
+                val word = currentWord()
+                val previous = previousWord()
+                renderer.setSuggestions(Suggestions.get(this, word, previous, isArabic),
+                    Suggestions.emojis(word.ifEmpty { previous }))
+            }
         }
+        if (translateOn) requestTranslation()
+    }
+
+    private fun requestTranslation() {
+        translateTask?.let { translateHandler.removeCallbacks(it) }
+        val line = lineBeforeCursor().trim()
+        if (isPassword() || line.isEmpty()) {
+            translated = null
+            renderer.setTranslation("اكتب ليتم الترجمة")
+            return
+        }
+        if (line == translatedFrom && translated != null) {
+            renderer.setTranslation("$translated   ⏎ اضغط للإدراج")
+            return
+        }
+        translated = null
+        renderer.setTranslation("جارِ الترجمة…")
+        // ننتظر توقف الكتابة قبل الإرسال حتى لا نستهلك الحد اليومي
+        val task = Runnable {
+            Translator.translate(line) { result ->
+                if (translateOn && lineBeforeCursor().trim() == line) {
+                    translatedFrom = line
+                    translated = result
+                    renderer.setTranslation(if (result == null) "تعذرت الترجمة، تأكد من الإنترنت"
+                        else "$result   ⏎ اضغط للإدراج")
+                }
+            }
+        }
+        translateTask = task
+        translateHandler.postDelayed(task, 900L)
+    }
+
+    override fun onToggleTranslate() {
+        translateOn = !translateOn
+        mode = KeyboardMode.LETTERS
+        refresh()
+    }
+
+    override fun onApplyTranslation() {
+        val result = translated ?: return
+        val old = lineBeforeCursor()
+        if (old.trim() != translatedFrom) return
+        currentInputConnection?.deleteSurroundingText(old.length, 0)
+        translateOn = false
+        currentInputConnection?.commitText(result, 1)
+        refresh()
+    }
+
+    override fun onPickEmoji(emoji: String) {
+        val space = if (currentWord().isEmpty()) "" else " "
+        learnCurrent()
+        currentInputConnection?.commitText("$space$emoji ", 1)
     }
 
     override fun onUpdateSelection(
@@ -136,9 +216,10 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
 
     override fun onPickSuggestion(word: String) {
         val typed = currentWord()
+        val previous = previousWord()
         currentInputConnection?.deleteSurroundingText(typed.length, 0)
         currentInputConnection?.commitText("$word ", 1)
-        Suggestions.learn(this, word)
+        if (canLearn()) Suggestions.learn(this, previous, word)
     }
 
     override fun onApplyDecor(styled: String) {
@@ -212,8 +293,8 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     }
 
     override fun onCommitText(text: String) {
-        if ((text == " " || text == "." || text == "،" || text == ",") && !isPassword()) {
-            Suggestions.learn(this, currentWord())
+        if ((text == " " || text == "." || text == "،" || text == ",") ) {
+            learnCurrent()
         }
         currentInputConnection?.commitText(text, 1)
         if (!isArabic && isShift && mode == KeyboardMode.LETTERS) {
@@ -236,6 +317,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     override fun isSearchField(): Boolean = editorAction() == EditorInfo.IME_ACTION_SEARCH
 
     override fun onEnter() {
+        learnCurrent()
         val action = editorAction()
         if (action == EditorInfo.IME_ACTION_NONE || action == EditorInfo.IME_ACTION_UNSPECIFIED) {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)

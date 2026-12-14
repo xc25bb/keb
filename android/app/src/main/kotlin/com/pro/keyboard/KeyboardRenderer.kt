@@ -10,6 +10,7 @@ import android.graphics.ColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.GradientDrawable
@@ -21,6 +22,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -48,6 +50,9 @@ interface KeyboardActions {
     fun onMoveVariant(x: Float, y: Float)
     fun onPickVariant(): String?
     fun onPickSuggestion(word: String)
+    fun onPickEmoji(emoji: String)
+    fun onToggleTranslate()
+    fun onApplyTranslation()
     fun onApplyDecor(styled: String)
 }
 
@@ -59,14 +64,18 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
     private var arabic = true
     private var cachedAt = -1L
     private var cachedImage: Bitmap? = null
-    private var emojiTab = 0
+    private var emojiTab = 1
+    private var translating = false
+    private var translation: TextView? = null
     private lateinit var top: FrameLayout
     private var currentMode = KeyboardMode.LETTERS
     private var decorList: LinearLayout? = null
 
     private fun dp(v: Int) = (v * context.resources.displayMetrics.density).toInt()
 
-    fun build(isArabic: Boolean, isShift: Boolean, mode: KeyboardMode): View {
+    fun build(isArabic: Boolean, isShift: Boolean, mode: KeyboardMode, translate: Boolean): View {
+        translating = translate
+        translation = null
         p = KeyboardPrefs.getPalette(context)
         h = KeyboardPrefs.getKeyHeightPx(context)
         arabic = isArabic
@@ -79,6 +88,10 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         currentMode = mode
         decorList = null
         if (mode == KeyboardMode.DECOR) decorPanel(root)
+        if (translate) {
+            translation = card("اكتب ليتم الترجمة", p.keyColor, p.textColor) { actions.onApplyTranslation() }
+            root.addView(translation)
+        }
         top = FrameLayout(context)
         top.addView(topBar(mode))
         root.addView(top)
@@ -118,12 +131,11 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         }
         fun toggle(target: KeyboardMode) =
             actions.onSwitchMode(if (mode == target) KeyboardMode.LETTERS else target)
+        item(R.drawable.ic_decor, null, mode == KeyboardMode.DECOR) { toggle(KeyboardMode.DECOR) }
         item(R.drawable.ic_settings, null, false) { actions.onOpenAppSettings() }
         item(R.drawable.ic_emoji, null, mode == KeyboardMode.EMOJI) { toggle(KeyboardMode.EMOJI) }
         item(R.drawable.ic_clipboard, null, mode == KeyboardMode.CLIPBOARD) { toggle(KeyboardMode.CLIPBOARD) }
-        item(R.drawable.ic_decor, null, mode == KeyboardMode.DECOR) { toggle(KeyboardMode.DECOR) }
-        item(0, "En", !arabic) { actions.onSetArabic(false) }
-        item(0, "ع", arabic) { actions.onSetArabic(true) }
+        item(R.drawable.ic_translate, null, translating) { actions.onToggleTranslate() }
     }
 
     private fun letters(root: LinearLayout, shift: Boolean) {
@@ -177,20 +189,30 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
     }
 
     private fun emojis(root: LinearLayout) {
+        val prefs = context.getSharedPreferences("kb_recent", Context.MODE_PRIVATE)
+        fun recent() = prefs.getString("list", "")!!.split(" ").filter { it.isNotEmpty() }
+        fun pick(e: String) {
+            prefs.edit().putString("list", (listOf(e) + recent()).distinct().take(32).joinToString(" ")).apply()
+            actions.onCommitText(e)
+        }
+        val categories = listOf("🕘" to "") + KeyboardExtras.emojiCategories + KeyboardExtras.moreEmojis
         val box = column()
         fun fill() {
             box.removeAllViews()
-            KeyboardExtras.emojiCategories[emojiTab].second.split(" ").chunked(8).forEach { chunk ->
+            val list = if (emojiTab == 0) recent() else categories[emojiTab].second.split(" ")
+            list.chunked(8).forEach { chunk ->
                 val line = row()
-                chunk.forEach { e -> line.addView(key(e, bg = p.backgroundColor) { actions.onCommitText(e) }) }
+                chunk.forEach { e ->
+                    line.addView(key(e, bg = p.backgroundColor, vars = KeyboardExtras.tones(e)) { pick(e) })
+                }
                 repeat(8 - chunk.size) { line.space(1f) }
                 box.addView(line)
             }
         }
         val scroll = ScrollView(context).apply { addView(box) }
         val tabs = row()
-        KeyboardExtras.emojiCategories.forEachIndexed { i, category ->
-            tabs.addView(key(category.first, bg = p.specialKeyColor, height = dp(36)) {
+        categories.forEachIndexed { i, category ->
+            tabs.addView(key(category.first, bg = p.specialKeyColor, height = dp(38)) {
                 emojiTab = i
                 fill()
                 scroll.scrollTo(0, 0)
@@ -198,7 +220,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         }
         fill()
         root.addView(tabs)
-        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (h + dp(6)) * 3 - dp(42)))
+        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (h + dp(6)) * 3))
     }
 
     private fun decorPanel(root: LinearLayout) {
@@ -222,21 +244,48 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         }
     }
 
-    fun setSuggestions(words: List<String>) {
+    fun setTranslation(text: String) {
+        translation?.text = text
+    }
+
+    fun setSuggestions(words: List<String>, emojis: List<String>) {
         if (!::top.isInitialized) return
         top.removeAllViews()
-        if (words.isEmpty()) {
+        if (words.isEmpty() && emojis.isEmpty()) {
             top.addView(topBar(currentMode))
             return
         }
         val height = KeyboardPrefs.getTopBarHeightPx(context)
         val line = row()
-        line.addView(key(null, R.drawable.ic_emoji, weight = 0.6f, bg = p.backgroundColor, height = height) {
+        line.addView(key(null, R.drawable.ic_emoji, bg = p.backgroundColor, height = height) {
             actions.onSwitchMode(KeyboardMode.EMOJI)
-        })
-        words.reversed().forEach { word ->
-            line.addView(key(word, bg = p.backgroundColor, height = height) { actions.onPickSuggestion(word) })
+        }, LinearLayout.LayoutParams(dp(44), height))
+        val strip = LinearLayout(context).apply {
+            gravity = if (arabic) Gravity.RIGHT else Gravity.LEFT
         }
+        fun chip(value: String, bold: Boolean, tap: () -> Unit) = TextView(context).apply {
+            text = value
+            textSize = 19f
+            gravity = Gravity.CENTER
+            minWidth = dp(72)
+            setPadding(dp(16), 0, dp(16), 0)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+            setTextColor(p.textColor)
+            background = keyBackground(p.backgroundColor)
+            setOnClickListener { actions.onVibrate(); tap() }
+        }
+        val chips = words.mapIndexed { i, w -> chip(w, i == 0) { actions.onPickSuggestion(w) } }.toMutableList()
+        chips.addAll(minOf(1, chips.size), emojis.map { e -> chip(e, false) { actions.onPickEmoji(e) } })
+        if (arabic) chips.reverse()
+        chips.forEach { strip.addView(it, LinearLayout.LayoutParams(-2, height)) }
+        // سحب يمين ويسار لرؤية باقي الاقتراحات
+        val scroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+            addView(strip)
+        }
+        line.addView(scroll, LinearLayout.LayoutParams(0, height, 1f))
+        if (arabic) scroll.post { scroll.fullScroll(View.FOCUS_RIGHT) }
         top.addView(line)
     }
 

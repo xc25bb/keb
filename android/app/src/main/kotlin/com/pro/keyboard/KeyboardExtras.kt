@@ -126,6 +126,16 @@ object KeyboardExtras {
         "⚽" to "⚽ 🏀 🏈 ⚾ 🎾 🏐 🎱 🏓 🏸 🥊 🏆 🥇 🎮 🎲 🎯 🎁 🎉 🎊 🎈 🚗 🚕 🚌 🚓 🚑 🚒 🚚 🚲 ✈️ 🚀 🚢 🏠 🏢 🏥 🏫 🕌 🕋 🗺️ 📱 💻 ⌚ 📷 🔋 💡 📚 📖 ✏️ 📌 🔒 🔑 💰 💎"
     )
 
+    val moreEmojis: List<Pair<String, String>> = listOf(
+        "🏳️" to "🇵🇸 🇯🇴 🇸🇾 🇱🇧 🇮🇶 🇸🇦 🇾🇪 🇪🇬 🇰🇼 🇶🇦 🇦🇪 🇧🇭 🇴🇲 🇱🇾 🇸🇩 🇹🇳 🇩🇿 🇲🇦 🇲🇷 🇸🇴 🇩🇯 🇰🇲 🇹🇷 🇩🇪 🇫🇷 🇬🇧 🇺🇸 🇨🇦 🇸🇪 🇳🇱 🇧🇷 🇦🇷",
+        "💼" to "💼 👓 🕶️ 👔 👕 👖 🧥 👗 👠 👟 🧢 👑 💍 👜 🎒 ⌚ 💄 🧴 🧼 🪥 🛏️ 🛋️ 🚪 🪟 🚿 🔧 🔨 🪛 ⚙️ 🧲 💊 💉 🩺 🔭 🔬 📡 🖨️ ⌨️ 🖱️ 💾 📀 🎥 📺 📻 🎙️ ⏰ ⏳ 🔦 🕯️ 🧯 🛒 ✉️ 📦 📅 📊 📎 ✂️ 🗑️"
+    )
+
+    private val toneable = "👋 🤚 ✋ 👌 ✌️ 👍 👎 👏 🙌 🤲 🙏 💪 👈 👉 👆 👇 ✊ 👊 👶 👦 👧 👨 👩".split(" ")
+
+    fun tones(emoji: String): List<String>? = if (emoji !in toneable) null else
+        listOf(emoji) + listOf("🏻", "🏼", "🏽", "🏾", "🏿").map { emoji.replace("\uFE0F", "") + it }
+
     private const val NO_JOIN = "اأإآدذرزوؤةءى"
     private fun isArabicLetter(c: Char) = c in '\u0621'..'\u064A'
 

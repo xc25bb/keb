@@ -459,6 +459,9 @@ class MainActivity : AppCompatActivity() {
             item(R.drawable.ic_check, "قاموسي") {
                 val words = getSharedPreferences("kb_words", Context.MODE_PRIVATE)
                 listDialog("قاموسي", words.all.keys.sorted()) { list ->
+                    if (list.size < words.all.size) {
+                        getSharedPreferences("kb_pairs", Context.MODE_PRIVATE).edit().clear().apply()
+                    }
                     val editor = words.edit().clear()
                     list.forEach { editor.putInt(it, 5) }
                     editor.apply()
