@@ -17,6 +17,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
+import android.widget.GridLayout
 import android.widget.PopupWindow
 import android.widget.TextView
 
@@ -29,6 +30,15 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     private lateinit var renderer: KeyboardRenderer
     private lateinit var deleteController: LongPressDeleteController
     private var previewPopup: PopupWindow? = null
+    private var variantViews: List<TextView> = emptyList()
+    private var variantItems: List<String> = emptyList()
+    private var variantIndex = 0
+    private var variantColumns = 1
+    private var variantCell = 1
+    private var variantLeft = 0
+    private var variantTop = 0
+    private var anchorX = 0
+    private var anchorY = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -89,13 +99,122 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         onHidePreview()
         hostView.removeAllViews()
         hostView.addView(renderer.build(isArabic, isShift, mode))
+        updateBars()
     }
+
+    private fun isPassword(): Boolean {
+        val type = currentInputEditorInfo?.inputType ?: return false
+        val variation = type and InputType.TYPE_MASK_VARIATION
+        if (type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_NUMBER) {
+            return variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        return variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+    }
+
+    private fun lineBeforeCursor(): String =
+        currentInputConnection?.getTextBeforeCursor(120, 0)?.toString()?.substringAfterLast('\n') ?: ""
+
+    private fun currentWord(): String = lineBeforeCursor().takeLastWhile { it.isLetter() || it in '\u064B'..'\u0652' }
+
+    private fun updateBars() {
+        if (mode == KeyboardMode.DECOR) {
+            renderer.setDecor(if (isPassword()) "" else lineBeforeCursor())
+        } else if (mode == KeyboardMode.LETTERS) {
+            renderer.setSuggestions(if (isPassword()) emptyList() else Suggestions.get(this, currentWord()))
+        }
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (::hostView.isInitialized) updateBars()
+    }
+
+    override fun onPickSuggestion(word: String) {
+        val typed = currentWord()
+        currentInputConnection?.deleteSurroundingText(typed.length, 0)
+        currentInputConnection?.commitText("$word ", 1)
+        Suggestions.learn(this, word)
+    }
+
+    override fun onApplyDecor(styled: String) {
+        val old = lineBeforeCursor()
+        currentInputConnection?.deleteSurroundingText(old.length, 0)
+        currentInputConnection?.commitText(styled, 1)
+        onSwitchMode(KeyboardMode.LETTERS)
+    }
+
+    override fun onShowVariants(anchor: View, items: List<String>) {
+        onHidePreview()
+        if (anchor.windowToken == null) return
+        val density = resources.displayMetrics.density
+        val screen = resources.displayMetrics.widthPixels
+        variantItems = items
+        variantIndex = 0
+        variantColumns = minOf(items.size, 7)
+        variantCell = minOf((46 * density).toInt(), screen / variantColumns)
+        val rows = (items.size + variantColumns - 1) / variantColumns
+        val palette = KeyboardPrefs.getPalette(this)
+        val grid = GridLayout(this).apply {
+            columnCount = variantColumns
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setBackgroundColor(palette.specialKeyColor)
+        }
+        variantViews = items.map { item ->
+            TextView(this).apply {
+                text = item
+                textSize = 22f
+                gravity = Gravity.CENTER
+                setTextColor(palette.textColor)
+                grid.addView(this, ViewGroup.LayoutParams(variantCell, variantCell))
+            }
+        }
+        val location = IntArray(2)
+        anchor.getLocationInWindow(location)
+        anchorX = location[0]
+        anchorY = location[1]
+        val width = variantColumns * variantCell
+        variantLeft = (anchorX + (anchor.width - width) / 2).coerceIn(0, maxOf(0, screen - width))
+        variantTop = anchorY - rows * variantCell - (6 * density).toInt()
+        previewPopup = PopupWindow(grid, width, rows * variantCell, false).apply {
+            isTouchable = false
+            isClippingEnabled = false
+            showAtLocation(anchor, Gravity.NO_GRAVITY, variantLeft, variantTop)
+        }
+        highlight()
+    }
+
+    private fun highlight() {
+        val palette = KeyboardPrefs.getPalette(this)
+        variantViews.forEachIndexed { i, view ->
+            view.setBackgroundColor(if (i == variantIndex) palette.accentColor else Color.TRANSPARENT)
+            view.setTextColor(if (i == variantIndex) Color.WHITE else palette.textColor)
+        }
+    }
+
+    override fun onMoveVariant(x: Float, y: Float) {
+        if (variantItems.isEmpty()) return
+        val rows = (variantItems.size + variantColumns - 1) / variantColumns
+        val column = ((anchorX + x - variantLeft) / variantCell).toInt().coerceIn(0, variantColumns - 1)
+        val row = ((anchorY + y - variantTop) / variantCell).toInt().coerceIn(0, rows - 1)
+        variantIndex = (row * variantColumns + column).coerceAtMost(variantItems.lastIndex)
+        highlight()
+    }
+
+    override fun onPickVariant(): String? = variantItems.getOrNull(variantIndex)
 
     override fun onBindDeleteView(deleteView: View) {
         deleteController.attach(deleteView)
     }
 
     override fun onCommitText(text: String) {
+        if ((text == " " || text == "." || text == "،" || text == ",") && !isPassword()) {
+            Suggestions.learn(this, currentWord())
+        }
         currentInputConnection?.commitText(text, 1)
         if (!isArabic && isShift && mode == KeyboardMode.LETTERS) {
             isShift = false
@@ -202,5 +321,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     override fun onHidePreview() {
         previewPopup?.dismiss()
         previewPopup = null
+        variantItems = emptyList()
+        variantViews = emptyList()
     }
 }
