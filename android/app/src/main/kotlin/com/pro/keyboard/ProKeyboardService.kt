@@ -54,6 +54,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
 
     override fun onCreate() {
         super.onCreate()
+        KeySounds.load(this)
         renderer = KeyboardRenderer(this, this)
         deleteController = LongPressDeleteController(
             onSingleDelete = { onDelete() },
@@ -157,7 +158,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
             } else {
                 val word = currentWord()
                 val previous = previousWord()
-                val result = if (KeyboardPrefs.flag(this, "calc")) calculate(lineBeforeCursor()) else null
+                val result = if (KeyboardPrefs.flag(this, "calc")) Calculator.calculate(lineBeforeCursor()) else null
                 val words = when {
                     result != null -> listOf("=$result")
                     fieldExtras().isNotEmpty() -> fieldExtras()
@@ -226,31 +227,6 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
             InputType.TYPE_TEXT_VARIATION_URI -> listOf("www.", ".com", ".net", ".org", ".edu", "/")
             else -> emptyList()
         }
-    }
-
-    // يحسب آخر عملية مكتوبة مثل 12+3×2
-    private fun calculate(line: String): String? {
-        val text = line.map { c ->
-            val i = "٠١٢٣٤٥٦٧٨٩".indexOf(c)
-            if (i >= 0) '0' + i else c
-        }.joinToString("").replace('×', '*').replace('÷', '/')
-        val found = Regex("\\d+(\\.\\d+)?([-+*/]\\d+(\\.\\d+)?)+$").find(text)?.value ?: return null
-        var total = 0.0
-        Regex("[+-]?[^+-]+").findAll(found).forEach { term ->
-            val sign = if (term.value.startsWith("-")) -1 else 1
-            var value = 0.0
-            Regex("([*/]?)([\\d.]+)").findAll(term.value.trimStart('+', '-')).forEach {
-                val n = it.groupValues[2].toDoubleOrNull() ?: return null
-                value = when (it.groupValues[1]) {
-                    "*" -> value * n
-                    "/" -> value / n
-                    else -> n
-                }
-            }
-            total += sign * value
-        }
-        if (total.isNaN() || total.isInfinite()) return null
-        return if (total == Math.floor(total) && Math.abs(total) < 1e15) total.toLong().toString() else total.toString()
     }
 
     override fun onVoice() {
@@ -335,7 +311,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
 
     override fun onShowVariants(anchor: View, items: List<String>) {
         onHidePreview()
-        if (anchor.windowToken == null) return
+        if (anchor.windowToken == null || !KeyboardPrefs.flag(this, "popup")) return
         val density = resources.displayMetrics.density
         val screen = resources.displayMetrics.widthPixels
         variantItems = items
@@ -455,6 +431,10 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         refresh()
     }
 
+    override fun onMoveLine(delta: Int) {
+        sendDownUpKeyEvents(if (delta < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN)
+    }
+
     override fun onPickKeyboard() {
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
     }
@@ -484,15 +464,12 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     }
 
     override fun onVibrate() {
-        val volume = KeyboardPrefs.getInt(this, "sound", 40)
-        if (volume > 0) {
-            (getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager)
-                .playSoundEffect(android.media.AudioManager.FX_KEYPRESS_STANDARD, volume / 100f)
-        }
+        KeySounds.play(this)
         if (!KeyboardPrefs.isVibrateEnabled(this)) return
         val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            vibrator.vibrate(VibrationEffect.createOneShot(18, VibrationEffect.DEFAULT_AMPLITUDE))
+            vibrator.vibrate(VibrationEffect.createOneShot(18,
+                (KeyboardPrefs.getInt(this, "vibeStrength", 50) * 254 / 100 + 1)))
         } else {
             @Suppress("DEPRECATION")
             vibrator.vibrate(18)
@@ -503,12 +480,13 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         onHidePreview()
         if (anchor.windowToken == null) return
         val density = resources.displayMetrics.density
-        val width = maxOf((anchor.width * 1.6f).toInt(), (58 * density).toInt())
-        val height = (72 * density).toInt()
+        val zoom = 0.6f + KeyboardPrefs.getInt(this, "popupSize", 50) / 125f
+        val width = maxOf((anchor.width * 1.6f * zoom).toInt(), (58 * density * zoom).toInt())
+        val height = (72 * density * zoom).toInt()
         val palette = KeyboardPrefs.getPalette(this)
         val bubble = TextView(this).apply {
             text = label
-            textSize = 36f
+            textSize = 36f * zoom
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {

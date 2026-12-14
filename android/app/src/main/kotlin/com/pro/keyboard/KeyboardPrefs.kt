@@ -121,13 +121,17 @@ object KeyboardPrefs {
             theme(4, "محيط", "#1F2F40", "#05589A", "#33FFFFFF", "#22FFFFFF", "#FFFFFF", "#BBD6EC", "#1E9BFF"),
             theme(5, "وردي", "#FF6F91", "#E62BF2", "#44FFFFFF", "#2AFFFFFF", "#FFFFFF", "#FFE3F1", "#C2186B"),
             theme(6, "فيروزي", "#26CDEB", "#35E3C4", "#F2FFFFFF", "#99FFFFFF", "#07404A", "#3D7E87", "#067C8C"),
+            theme(8, "أبيض", "#F2F3F5", "#F2F3F5", "#FFFFFF", "#D6DAE0", "#15181C", "#6B737D", "#1F6FEB"),
+            theme(9, "نعناع", "#E6F7EF", "#CDEFE0", "#FFFFFF", "#B5E3CF", "#0F3D2E", "#4E8371", "#10A36F"),
+            theme(10, "غروب", "#FF9A5A", "#C2417A", "#40FFFFFF", "#28FFFFFF", "#FFFFFF", "#FFE7D6", "#8E2A63"),
+            theme(11, "كحلي", "#0A1020", "#0A1020", "#1C2640", "#141C31", "#E8EEFF", "#8D9BC2", "#4C7DFF"),
             theme(7, "رمضان", "#0B1233", "#1B1650", "#2AFFD675", "#1AFFD675", "#FFE9A8", "#CBB26A", "#B8860B")
         )
     }
 
     fun getPalette(context: Context): KeyboardThemePalette {
         val id = getThemeId(context)
-        if (id != 100) return themes.getOrElse(id) { themes[0] }
+        if (id != 100) return themes.firstOrNull { it.id == id } ?: themes[0]
         val hsv = floatArrayOf(getInt(context, "hue", 200).toFloat(), 0.6f, 0.35f)
         val dark = Color.HSVToColor(hsv)
         hsv[2] = 0.65f

@@ -22,6 +22,15 @@ object KeyboardLayouts {
         listOf(KeySpec("z", "!"), KeySpec("x", "?"), KeySpec("c", "/"), KeySpec("v", ":"), KeySpec("b", ";"), KeySpec("n", "("), KeySpec("m", ")"))
     )
 
+    private fun keys(row: String) = row.split(" ").map { KeySpec(it) }
+
+    val arabic11: List<List<KeySpec>> = listOf(
+        keys("ض ص ث ق ف غ ع ه خ ح ج"), keys("ش س ي ب ل ا ت ن م ك ط"), keys("ذ ء ؤ ر ى ة و ز ظ د")
+    )
+    val azerty: List<List<KeySpec>> = listOf(
+        keys("a z e r t y u i o p"), keys("q s d f g h j k l m"), keys("w x c v b n '")
+    )
+
     val symbolRows: List<List<String>> = listOf(
         listOf("~", "«", "»", "%", "•", "♡", "♕", "﷼", "ﷲ", "꧁"),
         listOf("@", "#", "\$", "_", "&", "-", "+", "(", ")", "/"),

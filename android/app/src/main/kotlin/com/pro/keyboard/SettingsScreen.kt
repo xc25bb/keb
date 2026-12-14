@@ -1,0 +1,88 @@
+package com.pro.keyboard
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsControllerCompat
+
+internal fun MainActivity.settingsPage(body: LinearLayout) {
+    val sizes = listOf("صغير", "متوسط", "كبير")
+    heading(body, "لوحة المفاتيح")
+    group(body).apply {
+        item(R.drawable.ic_translate, "اللغات ولوحة المفاتيح") { open(1) }
+        item(R.drawable.ic_bell, "الأصوات والاهتزاز") { open(4) }
+        item(R.drawable.ic_check, "مساعد الكتابة") { open(2) }
+        item(R.drawable.ic_decor, "الشريط العلوي") { open(3) }
+    }
+    heading(body, "المظهر")
+    group(body).apply {
+        choice(R.drawable.ic_size, "حجم الكيبورد", sizes, listOf(0, 1, 2),
+            KeyboardPrefs.getKeyboardSize(self)) { KeyboardPrefs.setKeyboardSize(self, it) }
+        choice(R.drawable.ic_keyboard, "حجم الخط", sizes, listOf(0, 1, 2),
+            KeyboardPrefs.getFontSize(self)) { KeyboardPrefs.setFontSize(self, it) }
+        choice(R.drawable.ic_palette, "نعومة الأزرار", listOf("خفيفة", "ناعمة", "دائرية"),
+            listOf(6, 12, 22), KeyboardPrefs.getInt(self, "radius", 12)) { KeyboardPrefs.setInt(self, "radius", it) }
+    }
+    heading(body, "بياناتي")
+    group(body).apply {
+        item(R.drawable.ic_clipboard, "الجمل المستخدمة") {
+            listDialog("الجمل المستخدمة", KeyboardPrefs.getPhrases(self)) { KeyboardPrefs.setPhrases(self, it) }
+        }
+        item(R.drawable.ic_check, "قاموسي") {
+            val words = getSharedPreferences("kb_words", Context.MODE_PRIVATE)
+            listDialog("قاموسي", words.all.keys.sorted()) { list ->
+                if (list.size < words.all.size) {
+                    getSharedPreferences("kb_pairs", Context.MODE_PRIVATE).edit().clear().apply()
+                }
+                val editor = words.edit().clear()
+                list.forEach { editor.putInt(it, 5) }
+                editor.apply()
+            }
+        }
+        item(R.drawable.ic_trash, "مسح الحافظة المؤقتة") {
+            ClipboardStore.clear()
+            toast("تم المسح")
+        }
+    }
+    heading(body, "حول التطبيق")
+    group(body).apply {
+        item(R.drawable.ic_enter, "مشاركة التطبيق") {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, "جرّب تطبيق الكيبورد العربي")
+            startActivity(Intent.createChooser(send, "مشاركة"))
+        }
+        item(R.drawable.ic_keyboard, "الإصدار",
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "") {}
+    }
+}

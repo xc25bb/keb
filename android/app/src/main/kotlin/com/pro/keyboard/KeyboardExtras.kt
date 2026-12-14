@@ -136,6 +136,14 @@ object KeyboardExtras {
     fun tones(emoji: String): List<String>? = if (emoji !in toneable) null else
         listOf(emoji) + listOf("🏻", "🏼", "🏽", "🏾", "🏿").map { emoji.replace("\uFE0F", "") + it }
 
+    val packs: List<Pair<String, String>> = listOf(
+        "الكلاسيكي" to "😀 😂 🥰 😍 😘 😎 😢 😭 😡 👍",
+        "القلوب" to "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💖 💘",
+        "الضحك" to "😂 🤣 😆 😅 😜 🤪 😝 😹 🙃 😁",
+        "المناسبات" to "🎉 🎊 🎂 🎁 🎈 🌙 🏮 🕌 🐑 🎓",
+        "الطبيعة" to "🌹 🌸 🌷 🌻 🌺 🍀 🌴 🌈 ☀️ 🌙"
+    )
+
     private const val NO_JOIN = "اأإآدذرزوؤةءى"
     private fun isArabicLetter(c: Char) = c in '\u0621'..'\u064A'
 

@@ -35,6 +35,7 @@ interface KeyboardActions {
     fun onDelete()
     fun onEnter()
     fun onMoveCursor(delta: Int)
+    fun onMoveLine(delta: Int)
     fun onSetArabic(arabic: Boolean)
     fun onToggleShift()
     fun onSwitchMode(mode: KeyboardMode)
@@ -143,7 +144,11 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
     }
 
     private fun letters(root: LinearLayout, shift: Boolean) {
-        val rows = if (arabic) KeyboardLayouts.arabicRows else KeyboardLayouts.englishRows
+        val rows = if (arabic) {
+            if (on("arabic11", false)) KeyboardLayouts.arabic11 else KeyboardLayouts.arabicRows
+        } else {
+            if (on("azerty", false)) KeyboardLayouts.azerty else KeyboardLayouts.englishRows
+        }
         if (on("numRow", false)) {
             val numbers = row()
             (1..10).forEach { numbers.addView(charKey(digit(it % 10))) }
@@ -153,12 +158,14 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
             val arrows = row()
             arrows.addView(key(null, R.drawable.ic_left, bg = p.specialKeyColor) { actions.onMoveCursor(-1) })
             arrows.addView(key(null, R.drawable.ic_right, bg = p.specialKeyColor) { actions.onMoveCursor(1) })
+            arrows.addView(key("︿", bg = p.specialKeyColor) { actions.onMoveLine(-1) })
+            arrows.addView(key("﹀", bg = p.specialKeyColor) { actions.onMoveLine(1) })
             root.addView(arrows)
         }
         rows.forEachIndexed { index, specs ->
             val line = row()
             val last = index == rows.lastIndex
-            if (!arabic && index == 1) line.space(0.5f)
+            if (!arabic && index == 1 && specs.size == 9) line.space(0.5f)
             if (!arabic && last) {
                 line.addView(key(null, if (shift) R.drawable.ic_caps else R.drawable.ic_shift, weight = 1.5f,
                     bg = if (shift) p.accentColor else p.specialKeyColor,
@@ -166,11 +173,11 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
             }
             specs.forEach { spec ->
                 val label = if (!arabic && shift) spec.main.uppercase() else spec.main
-                line.addView(key(label, hint = spec.secondary, preview = true, vars = KeyboardExtras.variants(spec.main)) {
+                line.addView(key(label, hint = if (on("hints")) spec.secondary else null, preview = true, vars = KeyboardExtras.variants(spec.main)) {
                     actions.onCommitText(label)
                 })
             }
-            if (!arabic && index == 1) line.space(0.5f)
+            if (!arabic && index == 1 && specs.size == 9) line.space(0.5f)
             if (last) line.addView(deleteKey(1.5f))
             root.addView(line)
         }
@@ -236,7 +243,8 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
             prefs.edit().putString("list", (listOf(e) + recent()).distinct().take(32).joinToString(" ")).apply()
             actions.onCommitText(e)
         }
-        val categories = listOf("🕘" to "") + KeyboardExtras.emojiCategories + KeyboardExtras.moreEmojis
+        val pack = KeyboardExtras.packs.getOrElse(KeyboardPrefs.getInt(context, "pack", 0)) { KeyboardExtras.packs[0] }
+        val categories = listOf("🕘" to "", "⭐" to pack.second) + KeyboardExtras.emojiCategories + KeyboardExtras.moreEmojis
         val box = column()
         fun fill() {
             box.removeAllViews()
