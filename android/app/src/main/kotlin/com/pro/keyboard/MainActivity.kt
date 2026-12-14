@@ -44,6 +44,7 @@ class MainActivity : AppCompatActivity() {
     private val SMALL = 13f
 
     private var tab = 0
+    private var inner = 0
     private val sky = Color.parseColor("#0A8FF0")
     private val ink = Color.parseColor("#17212B")
     private val gray = Color.parseColor("#7A8793")
@@ -86,14 +87,28 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (cropView == null) finish() else {
+                if (cropView == null && inner == 0) finish() else {
                     cropView = null
+                    inner = 0
                     render()
                 }
             }
         })
         render()
+        askMic(intent)
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        askMic(intent)
+    }
+
+    private fun askMic(source: Intent?) {
+        if (source?.getBooleanExtra("mic", false) == true) requestMic()
+    }
+
+    private fun requestMic() = ActivityCompat.requestPermissions(this,
+        arrayOf(Manifest.permission.RECORD_AUDIO), 102)
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -199,6 +214,9 @@ class MainActivity : AppCompatActivity() {
             KeyboardPrefs.setVibrateEnabled(this, !vibrate)
             render()
         }
+        card.item(R.drawable.ic_mic, "المايكروفون",
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED) "مسموح ✓" else "سماح") { requestMic() }
         content.addView(pill("متابعة", sky, Color.WHITE) {
             KeyboardPrefs.setInt(this, "onboarded", 1)
             render()
@@ -269,7 +287,12 @@ class MainActivity : AppCompatActivity() {
         when (tab) {
             0 -> themesPage(body)
             1 -> emojiPage(body)
-            else -> settingsPage(body)
+            else -> when (inner) {
+                1 -> keysPage(body)
+                2 -> typingPage(body)
+                3 -> toolbarPage(body)
+                else -> settingsPage(body)
+            }
         }
         val view = ScrollView(this).apply { addView(body); setBackgroundColor(pale) }
         scroll = view
@@ -283,7 +306,7 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
                 addView(icon(icons[i], color))
                 addView(label(title, SMALL, color))
-                setOnClickListener { tab = i; scroll = null; render() }
+                setOnClickListener { tab = i; inner = 0; scroll = null; render() }
             }
             nav.addView(item, weighted())
         }
@@ -428,11 +451,66 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun open(page: Int) {
+        inner = page
+        scroll = null
+        render()
+    }
+
+    private fun LinearLayout.toggle(res: Int, title: String, key: String, default: Boolean = true) {
+        val value = KeyboardPrefs.flag(this@MainActivity, key, default)
+        item(res, title, if (value) "مفعل ●" else "متوقف ○") {
+            KeyboardPrefs.setInt(this@MainActivity, key, if (value) 0 else 1)
+            render()
+        }
+    }
+
+    private fun back(body: LinearLayout, title: String) {
+        group(body).item(R.drawable.ic_right, title, "رجوع") { open(0) }
+    }
+
+    private fun keysPage(body: LinearLayout) {
+        back(body, "اللغة والمفاتيح")
+        group(body).apply {
+            toggle(R.drawable.ic_size, "صف أرقام فوق الحروف", "numRow", false)
+            toggle(R.drawable.ic_translate, "أرقام عربية ١٢٣", "arDigits")
+            toggle(R.drawable.ic_left, "أسهم تحريك المؤشر", "arrows", false)
+            toggle(R.drawable.ic_mic, "الكتابة بالصوت (ضغط مطول على المسافة)", "voice")
+        }
+    }
+
+    private fun typingPage(body: LinearLayout) {
+        back(body, "مساعد الكتابة")
+        group(body).apply {
+            toggle(R.drawable.ic_check, "اقتراح الكلمات", "suggest")
+            toggle(R.drawable.ic_emoji, "اقتراح الإيموجي", "emojiSuggest")
+            toggle(R.drawable.ic_shift, "حرف كبير أول الجملة", "autoCaps", false)
+            toggle(R.drawable.ic_space, "مسافتان تضعان نقطة", "doubleSpace")
+            toggle(R.drawable.ic_enter, "ضبط المسافة مع الترقيم", "autoSpace", false)
+            toggle(R.drawable.ic_size, "ناتج العمليات الحسابية", "calc")
+        }
+    }
+
+    private fun toolbarPage(body: LinearLayout) {
+        back(body, "أزرار الشريط العلوي")
+        group(body).apply {
+            toggle(R.drawable.ic_translate, "الترجمة", "tb_translate")
+            toggle(R.drawable.ic_clipboard, "الحافظة", "tb_clipboard")
+            toggle(R.drawable.ic_emoji, "الإيموجي", "tb_emoji")
+            toggle(R.drawable.ic_decor, "الزخرفة", "tb_decor")
+        }
+    }
+
     private fun settingsPage(body: LinearLayout) {
         fun pref(key: String, default: Int) = KeyboardPrefs.getInt(this, key, default)
         fun put(key: String): (Int) -> Unit = { KeyboardPrefs.setInt(this, key, it) }
         val sizes = listOf("صغير", "متوسط", "كبير")
 
+        group(body).apply {
+            item(R.drawable.ic_translate, "اللغة والمفاتيح") { open(1) }
+            item(R.drawable.ic_check, "مساعد الكتابة") { open(2) }
+            item(R.drawable.ic_keyboard, "أزرار الشريط العلوي") { open(3) }
+        }
         group(body).apply {
             choice(R.drawable.ic_bell, "صوت الكتابة", listOf("إيقاف", "هادئ", "متوسط", "عالي"),
                 listOf(0, 40, 70, 100), pref("sound", 40), put("sound"))

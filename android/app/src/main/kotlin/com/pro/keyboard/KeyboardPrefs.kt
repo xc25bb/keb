@@ -94,6 +94,9 @@ object KeyboardPrefs {
     fun getInt(context: Context, key: String, default: Int): Int = sp(context).getInt(key, default)
     fun setInt(context: Context, key: String, value: Int) = sp(context).edit().putInt(key, value).apply()
 
+    fun flag(context: Context, key: String, default: Boolean = true): Boolean =
+        getInt(context, key, if (default) 1 else 0) == 1
+
     fun getPhrases(context: Context): List<String> =
         sp(context).getStringSet("phrases", emptySet())!!.toList().sorted()
 

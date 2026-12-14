@@ -17,6 +17,11 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.widget.GridLayout
 import android.widget.PopupWindow
 import android.widget.TextView
@@ -31,6 +36,8 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     private lateinit var deleteController: LongPressDeleteController
     private var previewPopup: PopupWindow? = null
     private var translateOn = false
+    private var lastSpace = 0L
+    private var recognizer: SpeechRecognizer? = null
     private var translatedFrom = ""
     private var translated: String? = null
     private val translateHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -96,6 +103,8 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        recognizer?.destroy()
+        recognizer = null
         onHidePreview()
         deleteController.release()
         super.onFinishInputView(finishingInput)
@@ -148,8 +157,16 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
             } else {
                 val word = currentWord()
                 val previous = previousWord()
-                renderer.setSuggestions(Suggestions.get(this, word, previous, isArabic),
-                    Suggestions.emojis(word.ifEmpty { previous }))
+                val result = if (KeyboardPrefs.flag(this, "calc")) calculate(lineBeforeCursor()) else null
+                val words = when {
+                    result != null -> listOf("=$result")
+                    fieldExtras().isNotEmpty() -> fieldExtras()
+                    KeyboardPrefs.flag(this, "suggest") -> Suggestions.get(this, word, previous, isArabic)
+                    else -> emptyList()
+                }
+                val emojis = if (KeyboardPrefs.flag(this, "emojiSuggest"))
+                    Suggestions.emojis(word.ifEmpty { previous }) else emptyList()
+                renderer.setSuggestions(words, emojis)
             }
         }
         if (translateOn) requestTranslation()
@@ -200,6 +217,80 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         refresh()
     }
 
+    private fun fieldExtras(): List<String> {
+        val info = currentInputEditorInfo ?: return emptyList()
+        if (info.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return emptyList()
+        return when (info.inputType and InputType.TYPE_MASK_VARIATION) {
+            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ->
+                listOf("@", "@gmail.com", "@hotmail.com", "@outlook.com", "_", "-", ".com")
+            InputType.TYPE_TEXT_VARIATION_URI -> listOf("www.", ".com", ".net", ".org", ".edu", "/")
+            else -> emptyList()
+        }
+    }
+
+    // يحسب آخر عملية مكتوبة مثل 12+3×2
+    private fun calculate(line: String): String? {
+        val text = line.map { c ->
+            val i = "٠١٢٣٤٥٦٧٨٩".indexOf(c)
+            if (i >= 0) '0' + i else c
+        }.joinToString("").replace('×', '*').replace('÷', '/')
+        val found = Regex("\\d+(\\.\\d+)?([-+*/]\\d+(\\.\\d+)?)+$").find(text)?.value ?: return null
+        var total = 0.0
+        Regex("[+-]?[^+-]+").findAll(found).forEach { term ->
+            val sign = if (term.value.startsWith("-")) -1 else 1
+            var value = 0.0
+            Regex("([*/]?)([\\d.]+)").findAll(term.value.trimStart('+', '-')).forEach {
+                val n = it.groupValues[2].toDoubleOrNull() ?: return null
+                value = when (it.groupValues[1]) {
+                    "*" -> value * n
+                    "/" -> value / n
+                    else -> n
+                }
+            }
+            total += sign * value
+        }
+        if (total.isNaN() || total.isInfinite()) return null
+        return if (total == Math.floor(total) && Math.abs(total) < 1e15) total.toLong().toString() else total.toString()
+    }
+
+    override fun onVoice() {
+        if (isPassword()) return
+        if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            startActivity(Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra("mic", true))
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            voiceMessage("الإدخال الصوتي غير متوفر على هذا الجهاز")
+            return
+        }
+        recognizer?.destroy()
+        recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+            setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) = voiceMessage("تحدث الآن…")
+                override fun onResults(results: Bundle?) {
+                    val said = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    said?.firstOrNull()?.let { currentInputConnection?.commitText("$it ", 1) }
+                }
+                override fun onError(error: Int) = voiceMessage("لم أسمعك، حاول مرة أخرى")
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+            startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (isArabic) "ar" else "en-US"))
+        }
+    }
+
+    private fun voiceMessage(text: String) {
+        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     override fun onPickEmoji(emoji: String) {
         val space = if (currentWord().isEmpty()) "" else " "
         learnCurrent()
@@ -211,10 +302,23 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         candidatesStart: Int, candidatesEnd: Int
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        if (::hostView.isInitialized) updateBars()
+        if (!::hostView.isInitialized) return
+        if (!isArabic && !isShift && mode == KeyboardMode.LETTERS && KeyboardPrefs.flag(this, "autoCaps", false)) {
+            val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString() ?: ""
+            if (before.isEmpty() || before in listOf(". ", "! ", "? ")) {
+                isShift = true
+                refresh()
+                return
+            }
+        }
+        updateBars()
     }
 
     override fun onPickSuggestion(word: String) {
+        if (word.startsWith("=") || word in fieldExtras()) {
+            currentInputConnection?.commitText(word, 1)
+            return
+        }
         val typed = currentWord()
         val previous = previousWord()
         currentInputConnection?.deleteSurroundingText(typed.length, 0)
@@ -296,7 +400,21 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         if ((text == " " || text == "." || text == "،" || text == ",") ) {
             learnCurrent()
         }
-        currentInputConnection?.commitText(text, 1)
+        val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString() ?: ""
+        val afterWord = before.length == 2 && before[1] == ' ' && before[0].isLetter()
+        val now = System.currentTimeMillis()
+        var output = text
+        if (afterWord && fieldExtras().isEmpty()) {
+            if (text == " " && now - lastSpace < 500 && KeyboardPrefs.flag(this, "doubleSpace")) {
+                currentInputConnection?.deleteSurroundingText(1, 0)
+                output = ". "
+            } else if (text in listOf(".", "،", ",", "؟", "?", "!") && KeyboardPrefs.flag(this, "autoSpace", false)) {
+                currentInputConnection?.deleteSurroundingText(1, 0)
+                output = "$text "
+            }
+        }
+        lastSpace = if (text == " ") now else 0L
+        currentInputConnection?.commitText(output, 1)
         if (!isArabic && isShift && mode == KeyboardMode.LETTERS) {
             isShift = false
             refresh()

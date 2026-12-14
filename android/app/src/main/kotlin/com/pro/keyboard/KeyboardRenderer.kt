@@ -52,6 +52,7 @@ interface KeyboardActions {
     fun onPickSuggestion(word: String)
     fun onPickEmoji(emoji: String)
     fun onToggleTranslate()
+    fun onVoice()
     fun onApplyTranslation()
     fun onApplyDecor(styled: String)
 }
@@ -103,7 +104,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
             KeyboardMode.EMOJI -> emojis(root)
             KeyboardMode.CLIPBOARD -> clipboard(root)
         }
-        root.addView(bottomRow(mode))
+        if (mode != KeyboardMode.NUMPAD) root.addView(bottomRow(mode))
         return root
     }
 
@@ -121,7 +122,10 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         addView(View(context), LinearLayout.LayoutParams(0, 1, weight))
     }
 
-    private fun digit(n: Int): String = if (arabic) "٠١٢٣٤٥٦٧٨٩"[n].toString() else n.toString()
+    private fun digit(n: Int): String =
+        if (KeyboardPrefs.flag(context, "arDigits")) "٠١٢٣٤٥٦٧٨٩"[n].toString() else n.toString()
+
+    private fun on(key: String, default: Boolean = true) = KeyboardPrefs.flag(context, key, default)
 
     private fun topBar(mode: KeyboardMode): LinearLayout = row().apply {
         val height = KeyboardPrefs.getTopBarHeightPx(context)
@@ -131,15 +135,26 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         }
         fun toggle(target: KeyboardMode) =
             actions.onSwitchMode(if (mode == target) KeyboardMode.LETTERS else target)
-        item(R.drawable.ic_decor, null, mode == KeyboardMode.DECOR) { toggle(KeyboardMode.DECOR) }
+        if (on("tb_decor")) item(R.drawable.ic_decor, null, mode == KeyboardMode.DECOR) { toggle(KeyboardMode.DECOR) }
         item(R.drawable.ic_settings, null, false) { actions.onOpenAppSettings() }
-        item(R.drawable.ic_emoji, null, mode == KeyboardMode.EMOJI) { toggle(KeyboardMode.EMOJI) }
-        item(R.drawable.ic_clipboard, null, mode == KeyboardMode.CLIPBOARD) { toggle(KeyboardMode.CLIPBOARD) }
-        item(R.drawable.ic_translate, null, translating) { actions.onToggleTranslate() }
+        if (on("tb_emoji")) item(R.drawable.ic_emoji, null, mode == KeyboardMode.EMOJI) { toggle(KeyboardMode.EMOJI) }
+        if (on("tb_clipboard")) item(R.drawable.ic_clipboard, null, mode == KeyboardMode.CLIPBOARD) { toggle(KeyboardMode.CLIPBOARD) }
+        if (on("tb_translate")) item(R.drawable.ic_translate, null, translating) { actions.onToggleTranslate() }
     }
 
     private fun letters(root: LinearLayout, shift: Boolean) {
         val rows = if (arabic) KeyboardLayouts.arabicRows else KeyboardLayouts.englishRows
+        if (on("numRow", false)) {
+            val numbers = row()
+            (1..10).forEach { numbers.addView(charKey(digit(it % 10))) }
+            root.addView(numbers)
+        }
+        if (on("arrows", false)) {
+            val arrows = row()
+            arrows.addView(key(null, R.drawable.ic_left, bg = p.specialKeyColor) { actions.onMoveCursor(-1) })
+            arrows.addView(key(null, R.drawable.ic_right, bg = p.specialKeyColor) { actions.onMoveCursor(1) })
+            root.addView(arrows)
+        }
         rows.forEachIndexed { index, specs ->
             val line = row()
             val last = index == rows.lastIndex
@@ -163,13 +178,13 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
 
     private fun symbols(root: LinearLayout, rows: List<List<String>>, switchLabel: String, other: KeyboardMode) {
         val numbers = row()
-        (1..10).forEach { numbers.addView(charKey(digit(it % 10))) }
+        (1..10).reversed().forEach { numbers.addView(charKey(digit(it % 10))) }
         root.addView(numbers)
         rows.forEachIndexed { index, symbols ->
             val line = row()
             val last = index == rows.lastIndex
             if (last) line.addView(key(switchLabel, weight = 1.5f, bg = p.specialKeyColor) { actions.onSwitchMode(other) })
-            symbols.forEach { s ->
+            symbols.reversed().forEach { s ->
                 val shown = if (!arabic) s else when (s) { "?" -> "؟"; ";" -> "؛"; else -> s }
                 line.addView(charKey(shown))
             }
@@ -179,13 +194,39 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
     }
 
     private fun numpad(root: LinearLayout) {
-        listOf(listOf("1", "2", "3", "+"), listOf("4", "5", "6", "-"),
-            listOf("7", "8", "9", "*"), listOf("/", "0", "=")).forEachIndexed { index, keys ->
-            val line = row()
-            keys.forEach { k -> line.addView(charKey(k.toIntOrNull()?.let { digit(it) } ?: k)) }
-            if (index == 3) line.addView(deleteKey(1f))
-            root.addView(line)
+        val full = (h + dp(6)) * 4
+        val board = LinearLayout(context)
+        fun part(weight: Float) = column().also {
+            board.addView(it, LinearLayout.LayoutParams(0, full, weight))
         }
+        fun line(parent: LinearLayout, vararg keys: View) {
+            val r = row()
+            keys.forEach { r.addView(it) }
+            parent.addView(r)
+        }
+        val side = column()
+        listOf(".", ",", "+", "-", "×", "/", "=", "%", "#", "(", ")", "*").forEach {
+            line(side, charKey(it))
+        }
+        board.addView(ScrollView(context).apply { addView(side) }, LinearLayout.LayoutParams(0, full, 0.8f))
+        val middle = part(3f)
+        listOf(1, 4, 7).forEach { start ->
+            line(middle, charKey(digit(start)), charKey(digit(start + 1)), charKey(digit(start + 2)))
+        }
+        val special = p.specialKeyColor
+        line(middle,
+            key(if (arabic) "ابج" else "ABC", bg = special) { actions.onSwitchMode(KeyboardMode.LETTERS) },
+            charKey(digit(0)),
+            key("@?!", bg = special) { actions.onSwitchMode(KeyboardMode.SYMBOLS) })
+        val end = part(1f)
+        line(end, deleteKey(1f))
+        line(end, key(if (on("arDigits")) "1234" else "١٢٣٤", bg = special) {
+            KeyboardPrefs.setInt(context, "arDigits", if (on("arDigits")) 0 else 1)
+            actions.onSwitchMode(KeyboardMode.NUMPAD)
+        })
+        line(end, key("␣", bg = special) { actions.onCommitText(" ") })
+        line(end, key(null, R.drawable.ic_enter, bg = p.accentColor, fg = Color.WHITE) { actions.onEnter() })
+        root.addView(board)
     }
 
     private fun emojis(root: LinearLayout) {
@@ -344,37 +385,34 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         key(null, R.drawable.ic_delete, weight = weight, bg = p.specialKeyColor) {}
             .also { actions.onBindDeleteView(it) }
 
-    // المسافة: ضغطة = فراغ، سحب = تبديل اللغة، ضغط مطول ثم سحب = تحريك المؤشر
+    // المسافة: ضغطة = فراغ، سحب = تبديل اللغة، ضغط مطول = المايك
     private fun spaceKey(): View {
-        val view = key("‹     ${if (arabic) "العربية" else "English"}     ›", weight = 4.2f,
-            fg = p.subTextColor) {}
+        val view = key(null, R.drawable.ic_mic, weight = 4.2f, fg = p.subTextColor,
+            hint = if (arabic) "ع" else "En") {}
         var startX = 0f
-        var lastX = 0f
-        var cursor = false
-        var moved = false
-        val hold = Runnable { cursor = true; actions.onVibrate() }
+        var held = false
+        val hold = Runnable {
+            held = true
+            actions.onVibrate()
+            actions.onVoice()
+        }
         view.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    startX = e.x; lastX = e.x; cursor = false; moved = false
+                    startX = e.x
+                    held = false
                     press(v, true)
                     actions.onVibrate()
-                    handler.postDelayed(hold, 350L)
+                    if (on("voice")) handler.postDelayed(hold, 450L)
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    if (Math.abs(e.x - startX) > dp(12)) {
-                        moved = true
-                        if (!cursor) handler.removeCallbacks(hold)
-                    }
-                    val step = dp(12)
-                    while (cursor && e.x - lastX >= step) { actions.onMoveCursor(1); lastX += step }
-                    while (cursor && lastX - e.x >= step) { actions.onMoveCursor(-1); lastX -= step }
-                }
+                MotionEvent.ACTION_MOVE -> if (Math.abs(e.x - startX) > dp(16)) handler.removeCallbacks(hold)
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(hold)
                     press(v, false)
-                    if (!cursor && Math.abs(e.x - startX) > dp(48)) actions.onSetArabic(!arabic)
-                    else if (!cursor && !moved) actions.onCommitText(" ")
+                    if (!held) {
+                        if (Math.abs(e.x - startX) > dp(48)) actions.onSetArabic(!arabic)
+                        else actions.onCommitText(" ")
+                    }
                 }
                 MotionEvent.ACTION_CANCEL -> { handler.removeCallbacks(hold); press(v, false) }
             }
