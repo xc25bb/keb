@@ -5,14 +5,20 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
@@ -22,6 +28,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -31,6 +38,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : AppCompatActivity() {
 
+    // ثلاثة أحجام خط فقط في كل التطبيق
+    private val TITLE = 22f
+    private val BODY = 16f
+    private val SMALL = 13f
+
     private var tab = 0
     private val sky = Color.parseColor("#0A8FF0")
     private val ink = Color.parseColor("#17212B")
@@ -39,29 +51,53 @@ class MainActivity : AppCompatActivity() {
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@registerForActivityResult
-        val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: return@registerForActivityResult
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-        options.inSampleSize = maxOf(1, options.outWidth / 1080)
-        options.inJustDecodeBounds = false
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-        if (bitmap != null) {
-            KeyboardPrefs.backgroundFile(this).outputStream().use {
-                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it)
+        try {
+            val bitmap = loadImage(uri)
+            if (bitmap == null) {
+                toast("تعذر فتح الصورة")
+            } else {
+                cropView = CropView(this, bitmap)
+                render()
             }
-            toast("تم تعيين صورة الخلفية")
+        } catch (e: Exception) {
+            toast("تعذر فتح الصورة")
         }
+    }
+
+    private var cropView: CropView? = null
+
+    private fun loadImage(uri: Uri): Bitmap? {
+        if (Build.VERSION.SDK_INT >= 28) {
+            // ImageDecoder يراعي اتجاه صور الكاميرا
+            val source = ImageDecoder.createSource(contentResolver, uri)
+            return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.setTargetSampleSize(maxOf(1, info.size.width / 1440))
+            }
+        }
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        options.inSampleSize = maxOf(1, options.outWidth / 1440)
+        options.inJustDecodeBounds = false
+        return contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (cropView == null) finish() else {
+                    cropView = null
+                    render()
+                }
+            }
+        })
         render()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) render()
+        if (hasFocus && cropView == null) render()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -76,10 +112,14 @@ class MainActivity : AppCompatActivity() {
     private fun row() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
     private fun weighted(weight: Float = 1f) = LinearLayout.LayoutParams(0, -2, weight)
 
-    private fun label(value: String, size: Float = 16f, color: Int = ink) = TextView(this).apply {
+    private fun font(bold: Boolean) =
+        Typeface.create(if (bold) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
+
+    private fun label(value: String, size: Float = BODY, color: Int = ink, bold: Boolean = false) = TextView(this).apply {
         text = value
         textSize = size
         setTextColor(color)
+        typeface = font(bold)
     }
 
     private fun icon(res: Int, tint: Int, size: Int = 26) = ImageView(this).apply {
@@ -90,7 +130,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun pill(value: String, fill: Int, color: Int, action: () -> Unit) = Button(this).apply {
         text = value
-        textSize = 15f
+        textSize = BODY
+        typeface = font(true)
+        isAllCaps = false
+        letterSpacing = 0f
         setTextColor(color)
         background = box(fill, 30)
         stateListAnimator = null
@@ -99,7 +142,117 @@ class MainActivity : AppCompatActivity() {
 
     private var scroll: ScrollView? = null
 
+    private fun screen(content: LinearLayout) {
+        val view = ScrollView(this).apply {
+            isFillViewport = true
+            fitsSystemWindows = true
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setBackgroundColor(pale)
+            addView(content)
+        }
+        setContentView(view)
+        WindowInsetsControllerCompat(window, view).isAppearanceLightStatusBars = true
+    }
+
+    private fun page(title: String, subtitle: String) = column().apply {
+        gravity = Gravity.CENTER
+        setPadding(dp(24), dp(24), dp(24), dp(24))
+        addView(icon(R.drawable.ic_keyboard, sky, 88))
+        addView(label(title, TITLE, ink, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(8)) })
+        addView(label(subtitle, BODY, gray).apply { gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(24)) })
+    }
+
+    private fun wide() = LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(12) }
+
+    private fun setupScreen(enabled: Boolean) {
+        val manager = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        val content = page("أهلاً بك", "خطوتين بسيطتين لتشغيل الكيبورد")
+        content.addView(pill(if (enabled) "١. تم التفعيل ✓" else "١. تفعيل الكيبورد",
+            if (enabled) Color.WHITE else sky, if (enabled) gray else Color.WHITE) {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        }, wide())
+        content.addView(pill("٢. اختيار الكيبورد", if (enabled) sky else Color.WHITE,
+            if (enabled) Color.WHITE else gray) {
+            if (enabled) manager.showInputMethodPicker() else toast("فعّل الكيبورد أولاً")
+        }, wide())
+        screen(content)
+    }
+
+    private fun permissionsScreen() {
+        val content = page("الأذونات والإعدادات", "اختر ما يناسبك، ويمكنك تغييره لاحقاً")
+        val card = group(content)
+        if (Build.VERSION.SDK_INT >= 33) {
+            val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+            card.item(R.drawable.ic_bell, "الإشعارات", if (granted) "مسموح ✓" else "سماح") {
+                if (!granted) ActivityCompat.requestPermissions(this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+            }
+        }
+        val sound = KeyboardPrefs.getInt(this, "sound", 40) > 0
+        card.item(R.drawable.ic_bell, "صوت الكتابة", if (sound) "مفعل ✓" else "متوقف") {
+            KeyboardPrefs.setInt(this, "sound", if (sound) 0 else 40)
+            render()
+        }
+        val vibrate = KeyboardPrefs.isVibrateEnabled(this)
+        card.item(R.drawable.ic_keyboard, "الاهتزاز", if (vibrate) "مفعل ✓" else "متوقف") {
+            KeyboardPrefs.setVibrateEnabled(this, !vibrate)
+            render()
+        }
+        content.addView(pill("متابعة", sky, Color.WHITE) {
+            KeyboardPrefs.setInt(this, "onboarded", 1)
+            render()
+        }, wide())
+        screen(content)
+    }
+
+    private fun cropScreen(crop: CropView) {
+        (crop.parent as? ViewGroup)?.removeView(crop)
+        val content = column().apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(24), 0, dp(24))
+        }
+        content.addView(label("ضبط صورة الخلفية", TITLE, ink, true).apply { gravity = Gravity.CENTER })
+        content.addView(label("حرّك الصورة بإصبعك، وكبّرها بإصبعين", BODY, gray).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(8), dp(16), dp(24))
+        })
+        // نفس قياس الكيبورد: الشريط العلوي + أربعة صفوف
+        val height = KeyboardPrefs.getTopBarHeightPx(this) + KeyboardPrefs.getKeyHeightPx(this) * 4 + dp(38)
+        content.addView(crop, LinearLayout.LayoutParams(-1, height))
+        val buttons = column().apply { setPadding(dp(24), dp(24), dp(24), 0) }
+        buttons.addView(pill("تطبيق", sky, Color.WHITE) {
+            KeyboardPrefs.backgroundFile(this).outputStream().use {
+                crop.result().compress(Bitmap.CompressFormat.JPEG, 90, it)
+            }
+            cropView = null
+            toast("تم تطبيق الخلفية")
+            render()
+        }, wide())
+        buttons.addView(pill("إلغاء", Color.WHITE, gray) {
+            cropView = null
+            render()
+        }, wide())
+        content.addView(buttons)
+        screen(content)
+    }
+
     private fun render() {
+        val manager = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        val enabled = manager.enabledInputMethodList.any { it.packageName == packageName }
+        val current = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        if (!enabled || current?.startsWith("$packageName/") != true) {
+            setupScreen(enabled)
+            return
+        }
+        if (KeyboardPrefs.getInt(this, "onboarded", 0) == 0) {
+            permissionsScreen()
+            return
+        }
+        cropView?.let {
+            cropScreen(it)
+            return
+        }
         val position = scroll?.scrollY ?: 0
         val root = column().apply {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -108,7 +261,7 @@ class MainActivity : AppCompatActivity() {
         }
         val header = row().apply { setPadding(dp(20), dp(12), dp(20), dp(12)) }
         val titles = listOf("الأشكال", "الإيموجي", "الإعدادات")
-        header.addView(label(titles[tab], 22f), weighted())
+        header.addView(label(titles[tab], TITLE, ink, true), weighted())
         header.addView(pill("تجربة الكيبورد", sky, Color.WHITE) { tryKeyboard() })
         root.addView(header)
 
@@ -129,7 +282,7 @@ class MainActivity : AppCompatActivity() {
             val item = column().apply {
                 gravity = Gravity.CENTER
                 addView(icon(icons[i], color))
-                addView(label(title, 12f, color))
+                addView(label(title, SMALL, color))
                 setOnClickListener { tab = i; scroll = null; render() }
             }
             nav.addView(item, weighted())
@@ -140,28 +293,14 @@ class MainActivity : AppCompatActivity() {
         view.post { view.scrollTo(0, position) }
     }
 
-    private fun setupCard(body: LinearLayout) {
-        val manager = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        val enabled = manager.enabledInputMethodList.any { it.packageName == packageName }
-        val current = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-        if (current?.startsWith("$packageName/") == true) return
-        body.addView(pill(if (enabled) "١. تم التفعيل ✓" else "١. تفعيل الكيبورد",
-            if (enabled) Color.WHITE else sky, if (enabled) gray else Color.WHITE) {
-            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-        })
-        body.addView(pill("٢. اختيار الكيبورد", if (enabled) sky else Color.WHITE,
-            if (enabled) Color.WHITE else gray) { manager.showInputMethodPicker() })
-    }
-
     private fun themesPage(body: LinearLayout) {
-        setupCard(body)
         val tools = row()
         fun tool(res: Int, title: String, action: () -> Unit) {
             tools.addView(column().apply {
                 gravity = Gravity.CENTER
                 setPadding(0, dp(12), 0, dp(12))
                 addView(icon(res, sky, 36))
-                addView(label(title, 13f, gray))
+                addView(label(title, SMALL, gray))
                 setOnClickListener { action() }
             }, weighted())
         }
@@ -201,7 +340,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(4), dp(4), dp(4), dp(8))
             background = box(Color.WHITE, 16).apply { if (selected) setStroke(dp(3), sky) }
             addView(preview)
-            addView(label(if (selected) "✓ ${theme.name}" else theme.name, 14f, if (selected) sky else ink)
+            addView(label(if (selected) "✓ ${theme.name}" else theme.name, SMALL, if (selected) sky else ink)
                 .apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
             setOnClickListener {
                 KeyboardPrefs.setThemeId(this@MainActivity, theme.id)
@@ -236,7 +375,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun emojiPage(body: LinearLayout) {
-        body.addView(label("اضغط على أي إيموجي لنسخه", 14f, gray))
+        body.addView(label("اضغط على أي إيموجي لنسخه", SMALL, gray))
         KeyboardExtras.emojiCategories.forEach { (name, all) ->
             val card = column().apply { background = box(Color.WHITE, 16); setPadding(dp(8), dp(8), dp(8), dp(8)) }
             all.split(" ").take(18).chunked(6).forEach { chunk ->
@@ -254,7 +393,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 card.addView(line)
             }
-            body.addView(label(name, 20f).apply { setPadding(dp(4), dp(12), 0, dp(6)) })
+            body.addView(label(name, BODY, ink, true).apply { setPadding(dp(4), dp(12), 0, dp(6)) })
             body.addView(card)
         }
     }
@@ -272,7 +411,7 @@ class MainActivity : AppCompatActivity() {
         }
         line.addView(icon(res, sky, 24))
         line.addView(label(title).apply { setPadding(dp(14), 0, dp(14), 0) }, weighted())
-        line.addView(label(value, 14f, gray))
+        line.addView(label(value, SMALL, gray))
         addView(line)
     }
 
@@ -343,7 +482,7 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent.createChooser(send, "مشاركة"))
             }
         }
-        body.addView(label("الإصدار " + packageManager.getPackageInfo(packageName, 0).versionName, 13f, gray)
+        body.addView(label("الإصدار " + packageManager.getPackageInfo(packageName, 0).versionName, SMALL, gray)
             .apply { gravity = Gravity.CENTER })
     }
 

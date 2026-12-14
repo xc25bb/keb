@@ -5,8 +5,11 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.graphics.PorterDuff
-import android.graphics.drawable.BitmapDrawable
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.GradientDrawable
@@ -341,10 +344,27 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         val bitmap = cachedImage
         if (bitmap != null) {
             // لا نسمح لحجم الصورة أن يكبّر الكيبورد
-            return object : BitmapDrawable(context.resources, bitmap) {
-                override fun getMinimumHeight() = 0
-                override fun getMinimumWidth() = 0
-            }.apply { setColorFilter(Color.argb(70, 0, 0, 0), PorterDuff.Mode.SRC_ATOP) }
+            // قص من المنتصف بدون تمطيط الصورة
+            return object : Drawable() {
+                private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+                override fun draw(canvas: Canvas) {
+                    val scale = maxOf(bounds.width().toFloat() / bitmap.width,
+                        bounds.height().toFloat() / bitmap.height)
+                    val matrix = Matrix()
+                    matrix.setScale(scale, scale)
+                    matrix.postTranslate((bounds.width() - bitmap.width * scale) / 2,
+                        (bounds.height() - bitmap.height * scale) / 2)
+                    canvas.save()
+                    canvas.clipRect(bounds)
+                    canvas.drawBitmap(bitmap, matrix, paint)
+                    canvas.drawColor(Color.argb(70, 0, 0, 0))
+                    canvas.restore()
+                }
+                override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+                override fun setColorFilter(filter: ColorFilter?) { paint.colorFilter = filter }
+                @Deprecated("Deprecated in Java")
+                override fun getOpacity() = PixelFormat.OPAQUE
+            }
         }
         return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(p.backgroundColor, p.backgroundEnd))
