@@ -2,7 +2,13 @@ package com.pro.keyboard
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.PorterDuff
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Handler
@@ -48,6 +54,8 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
     private lateinit var p: KeyboardThemePalette
     private var h = 0
     private var arabic = true
+    private var cachedAt = -1L
+    private var cachedImage: Bitmap? = null
     private var emojiTab = 0
     private lateinit var top: FrameLayout
     private var currentMode = KeyboardMode.LETTERS
@@ -62,7 +70,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         val root = column().apply {
             // اتجاه ثابت حتى لا ينعكس الترتيب على الأجهزة العربية
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setBackgroundColor(p.backgroundColor)
+            background = keyboardBackground()
             setPadding(dp(3), dp(2), dp(3), dp(6))
         }
         currentMode = mode
@@ -231,7 +239,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
 
     private fun clipboard(root: LinearLayout) {
         val list = column().apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
-        val items = ClipboardStore.getAll()
+        val items = (KeyboardPrefs.getPhrases(context) + ClipboardStore.getAll()).distinct()
         if (items.isNotEmpty()) {
             list.addView(card("مسح الكل", p.accentColor, Color.WHITE) { actions.onClearClipboard() })
         }
@@ -297,7 +305,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     startX = e.x; lastX = e.x; cursor = false; moved = false
-                    v.isPressed = true
+                    press(v, true)
                     actions.onVibrate()
                     handler.postDelayed(hold, 350L)
                 }
@@ -312,22 +320,51 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
                 }
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(hold)
-                    v.isPressed = false
+                    press(v, false)
                     if (!cursor && Math.abs(e.x - startX) > dp(48)) actions.onSetArabic(!arabic)
                     else if (!cursor && !moved) actions.onCommitText(" ")
                 }
-                MotionEvent.ACTION_CANCEL -> { handler.removeCallbacks(hold); v.isPressed = false }
+                MotionEvent.ACTION_CANCEL -> { handler.removeCallbacks(hold); press(v, false) }
             }
             true
         }
         return view
     }
 
-    private fun keyBackground(color: Int) = RippleDrawable(
-        ColorStateList.valueOf(Color.argb(70, 128, 128, 160)),
-        GradientDrawable().apply { setColor(color); cornerRadius = dp(8).toFloat() },
-        null
-    )
+    private fun keyboardBackground(): Drawable {
+        val file = KeyboardPrefs.backgroundFile(context)
+        // نقرأ الصورة مرة واحدة فقط حتى يبقى الكيبورد سريعاً
+        if (file.lastModified() != cachedAt) {
+            cachedAt = file.lastModified()
+            cachedImage = if (file.exists()) BitmapFactory.decodeFile(file.path) else null
+        }
+        val bitmap = cachedImage
+        if (bitmap != null) {
+            // لا نسمح لحجم الصورة أن يكبّر الكيبورد
+            return object : BitmapDrawable(context.resources, bitmap) {
+                override fun getMinimumHeight() = 0
+                override fun getMinimumWidth() = 0
+            }.apply { setColorFilter(Color.argb(70, 0, 0, 0), PorterDuff.Mode.SRC_ATOP) }
+        }
+        return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(p.backgroundColor, p.backgroundEnd))
+    }
+
+    private fun keyBackground(color: Int): RippleDrawable {
+        val radius = dp(KeyboardPrefs.getInt(context, "radius", 12)).toFloat()
+        fun shape(fill: Int) = GradientDrawable().apply { setColor(fill); cornerRadius = radius }
+        val flat = color == p.backgroundColor
+        val layers = LayerDrawable(arrayOf(shape(if (flat) Color.TRANSPARENT else Color.argb(38, 0, 0, 0)),
+            shape(if (flat) Color.TRANSPARENT else color)))
+        layers.setLayerInset(1, 0, 0, 0, dp(1))
+        return RippleDrawable(ColorStateList.valueOf(Color.argb(70, 128, 160, 200)), layers, shape(Color.WHITE))
+    }
+
+    private fun press(view: View, down: Boolean) {
+        view.isPressed = down
+        val scale = if (down) 0.93f else 1f
+        view.animate().scaleX(scale).scaleY(scale).setDuration(60).start()
+    }
 
     private fun key(
         label: String?,
@@ -390,7 +427,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
                     slid = false
                     downX = e.x
                     downY = e.y
-                    v.isPressed = true
+                    press(v, true)
                     actions.onVibrate()
                     if (preview && label != null) actions.onShowPreview(v, label)
                     if (vars != null || onHold != null) handler.postDelayed(holdTask, 350L)
@@ -401,7 +438,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(holdTask)
-                    v.isPressed = false
+                    press(v, false)
                     val picked = if (held && vars != null) actions.onPickVariant() else null
                     actions.onHidePreview()
                     if (e.actionMasked == MotionEvent.ACTION_UP) {

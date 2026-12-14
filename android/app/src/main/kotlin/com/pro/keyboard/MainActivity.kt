@@ -1,8 +1,11 @@
 package com.pro.keyboard
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -10,486 +13,363 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Switch
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : AppCompatActivity() {
 
-    private var activeBottomTab = 0 // 0: الثيمات والأزرار، 1: الحجم والإعدادات، 2: الحافظة والأذونات
+    private var tab = 0
+    private val sky = Color.parseColor("#0A8FF0")
+    private val ink = Color.parseColor("#17212B")
+    private val gray = Color.parseColor("#7A8793")
+    private val pale = Color.parseColor("#EEF5FA")
+
+    private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: return@registerForActivityResult
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        options.inSampleSize = maxOf(1, options.outWidth / 1080)
+        options.inJustDecodeBounds = false
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        if (bitmap != null) {
+            KeyboardPrefs.backgroundFile(this).outputStream().use {
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it)
+            }
+            toast("تم تعيين صورة الخلفية")
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        renderScreen()
+        render()
     }
 
-    override fun onResume() {
-        super.onResume()
-        renderScreen()
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) render()
     }
 
-    private fun isKeyboardEnabled(): Boolean {
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        return imm.enabledInputMethodList.any { it.packageName == packageName }
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+
+    private fun box(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
     }
 
-    private fun isKeyboardSelected(): Boolean {
-        val currentIme = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-        return currentIme?.startsWith("$packageName/") == true
+    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    private fun row() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+    private fun weighted(weight: Float = 1f) = LinearLayout.LayoutParams(0, -2, weight)
+
+    private fun label(value: String, size: Float = 16f, color: Int = ink) = TextView(this).apply {
+        text = value
+        textSize = size
+        setTextColor(color)
     }
 
-    private fun renderScreen() {
-        val enabled = isKeyboardEnabled()
-        val selected = isKeyboardSelected()
-
-        // مرحلة التفعيل التدريجي: زر التفعيل أولاً بلون غامق، ثم يغمق زر الاختيار، وبعد الاختيار تفتح الواجهة الكاملة
-        if (!enabled || !selected) {
-            setContentView(buildOnboardingView(enabled, selected))
-        } else {
-            setContentView(buildFullDashboardView())
-        }
+    private fun icon(res: Int, tint: Int, size: Int = 26) = ImageView(this).apply {
+        setImageResource(res)
+        setColorFilter(tint)
+        layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
     }
 
-    private fun buildOnboardingView(enabled: Boolean, selected: Boolean): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(40, 60, 40, 60)
-            fitsSystemWindows = true
+    private fun pill(value: String, fill: Int, color: Int, action: () -> Unit) = Button(this).apply {
+        text = value
+        textSize = 15f
+        setTextColor(color)
+        background = box(fill, 30)
+        stateListAnimator = null
+        setOnClickListener { action() }
+    }
+
+    private var scroll: ScrollView? = null
+
+    private fun render() {
+        val position = scroll?.scrollY ?: 0
+        val root = column().apply {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setBackgroundColor(Color.parseColor("#F4F4FB"))
-        }
-
-        root.addView(TextView(this).apply {
-            text = "إعداد وتشغيل الكيبورد"
-            textSize = 24f
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#1B1740"))
-            setPadding(0, 0, 0, 40)
-        })
-
-        // زر 1: تفعيل الكيبورد (غامق جداً قبل التفعيل، ويتحول للون أغمق عند التفعيل/الضغط)
-        val enableColor = if (enabled) "#12A884" else "#5B4CF0"
-        root.addView(Button(this).apply {
-            text = if (enabled) "✓ تم تفعيل الكيبورد (اضغط للتعديل)" else "1. تفعيل الكيبورد"
-            textSize = 16f
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor(enableColor))
-                cornerRadius = 24f
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                140
-            ).apply { setMargins(0, 0, 0, 24) }
-            setOnClickListener {
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#3B2FB8"))
-                    cornerRadius = 24f
-                }
-                startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-            }
-        })
-
-        // زر 2: اختيار الكيبورد (يصبح بارزاً وداكناً بعد التفعيل)
-        val pickColor = if (enabled) "#5B4CF0" else "#64748B"
-        root.addView(Button(this).apply {
-            text = if (selected) "✓ تم اختيار الكيبورد" else "2. اختيار الكيبورد"
-            textSize = 16f
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor(pickColor))
-                cornerRadius = 24f
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                140
-            )
-            setOnClickListener {
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#3B2FB8"))
-                    cornerRadius = 24f
-                }
-                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                imm.showInputMethodPicker()
-            }
-        })
-
-        return root
-    }
-
-    private fun buildFullDashboardView(): View {
-        val container = LinearLayout(this).apply {
-            fitsSystemWindows = true
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setBackgroundColor(Color.parseColor("#F4F4FB"))
-        }
-
-        // شريط علوي حديث
-        container.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(32, 36, 32, 24)
-            setBackgroundColor(Color.parseColor("#1B1740"))
-            addView(TextView(this@MainActivity).apply {
-                text = "استوديو الكيبورد الاحترافي"
-                textSize = 20f
-                setTextColor(Color.WHITE)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            addView(TextView(this@MainActivity).apply {
-                text = "● نشط"
-                textSize = 13f
-                setTextColor(Color.parseColor("#5EEAD4"))
-            })
-        })
-
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(28, 24, 28, 32)
-        }
-
-        when (activeBottomTab) {
-            0 -> populateThemesAndFeatures(content)
-            1 -> populateSizeAndLayoutSettings(content)
-            else -> populateClipboardAndPermissions(content)
-        }
-
-        scroll.addView(content)
-        container.addView(scroll)
-        container.addView(buildBottomNavBar())
-        return container
-    }
-
-    private fun populateThemesAndFeatures(parent: LinearLayout) {
-        parent.addView(sectionTitle("الثيمات والأشكال الحديثة"))
-
-        val row1 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, 16)
-        }
-        row1.addView(makeThemeCard("فجر فاتح", "أزرار فاتحة أنيقة", "#ECEEF6", "#FFFFFF", "#5B4CF0", 0))
-        row1.addView(makeThemeCard("زمردي", "داكن بلمسة خضراء", "#0C1A18", "#17302C", "#12A884", 1))
-        parent.addView(row1)
-
-        val row2 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, 24)
-        }
-        row2.addView(makeThemeCard("ليلي بنفسجي", "داكن هادئ للعين", "#12121C", "#26263D", "#7C6CFF", 2))
-        row2.addView(makeFeatureTile("تغيير الكيبورد", "تبديل لوحة النظام", "#7C3AED", R.drawable.ic_keyboard) {
-            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.showInputMethodPicker()
-        })
-        parent.addView(row2)
-
-        parent.addView(sectionTitle("أدوات وميزات مستقلة"))
-        val toolsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        toolsRow.addView(makeFeatureTile("إعدادات الحجم", "الكيبورد والأحرف", "#12A884", R.drawable.ic_size) {
-            activeBottomTab = 1
-            renderScreen()
-        })
-        toolsRow.addView(makeFeatureTile("الحافظة والأذونات", "${ClipboardStore.count()} عنصر محفوظ", "#EA580C", R.drawable.ic_clipboard) {
-            activeBottomTab = 2
-            renderScreen()
-        })
-        parent.addView(toolsRow)
-    }
-
-    private fun populateSizeAndLayoutSettings(parent: LinearLayout) {
-        parent.addView(sectionTitle("حجم الكيبورد وحجم الأحرف"))
-
-        parent.addView(makeOptionSelectorCard(
-            title = "حجم لوحة المفاتيح",
-            options = listOf("صغير" to 0, "متوسط" to 1, "كبير" to 2),
-            current = KeyboardPrefs.getKeyboardSize(this),
-            accentHex = "#5B4CF0"
-        ) { chosen ->
-            KeyboardPrefs.setKeyboardSize(this, chosen)
-            Toast.makeText(this, "تم تحديث حجم الكيبورد", Toast.LENGTH_SHORT).show()
-            renderScreen()
-        })
-
-        parent.addView(makeOptionSelectorCard(
-            title = "حجم الأحرف والرموز",
-            options = listOf("صغير" to 0, "متوسط" to 1, "كبير" to 2),
-            current = KeyboardPrefs.getFontSize(this),
-            accentHex = "#7C3AED"
-        ) { chosen ->
-            KeyboardPrefs.setFontSize(this, chosen)
-            Toast.makeText(this, "تم تحديث حجم الأحرف", Toast.LENGTH_SHORT).show()
-            renderScreen()
-        })
-
-        parent.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24, 18, 24, 18)
-            background = GradientDrawable().apply {
-                setColor(Color.WHITE)
-                cornerRadius = 24f
-            }
-            addView(Switch(this@MainActivity).apply {
-                text = "اهتزاز عند لمس الأزرار والمسح السريع"
-                setTextColor(Color.parseColor("#1B1740"))
-                setPadding(0, 20, 0, 20)
-                isChecked = KeyboardPrefs.isVibrateEnabled(this@MainActivity)
-                setOnCheckedChangeListener { _, v -> KeyboardPrefs.setVibrateEnabled(this@MainActivity, v) }
-            })
-        })
-    }
-
-    private fun populateClipboardAndPermissions(parent: LinearLayout) {
-        parent.addView(sectionTitle("الحافظة الذكية وأذونات النظام"))
-
-        parent.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24, 18, 24, 18)
-            background = GradientDrawable().apply {
-                setColor(Color.WHITE)
-                cornerRadius = 24f
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, 20) }
-
-            addView(Switch(this@MainActivity).apply {
-                text = "حفظ النصوص المنسوخة تلقائياً"
-                setTextColor(Color.parseColor("#1B1740"))
-                setPadding(0, 20, 0, 20)
-                isChecked = KeyboardPrefs.isClipboardEnabled(this@MainActivity)
-                setOnCheckedChangeListener { _, v -> KeyboardPrefs.setClipboardEnabled(this@MainActivity, v) }
-            })
-        })
-
-        parent.addView(makeFeatureTile("طلب إذن الإشعارات", "تفعيل تنبيهات النظام", "#5B4CF0", R.drawable.ic_bell, true) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
-            } else {
-                Toast.makeText(this, "الأذونات مفعلة", Toast.LENGTH_SHORT).show()
-            }
-        })
-
-        parent.addView(TextView(this).apply {
-            setPadding(0, 16, 0, 0)
-        })
-
-        parent.addView(makeFeatureTile("مسح سجل الحافظة (${ClipboardStore.count()})", "حذف جميع النصوص المحفوظة", "#DC2626", R.drawable.ic_trash, true) {
-            ClipboardStore.clear()
-            Toast.makeText(this, "تم مسح الحافظة", Toast.LENGTH_SHORT).show()
-            renderScreen()
-        })
-    }
-
-    private fun buildBottomNavBar(): LinearLayout {
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.WHITE)
-            setPadding(12, 12, 12, 16)
-            addView(navButton("الثيمات", 0, R.drawable.ic_palette))
-            addView(navButton("الحجم", 1, R.drawable.ic_size))
-            addView(navButton("الحافظة", 2, R.drawable.ic_clipboard))
+            fitsSystemWindows = true
+        }
+        val header = row().apply { setPadding(dp(20), dp(12), dp(20), dp(12)) }
+        val titles = listOf("الأشكال", "الإيموجي", "الإعدادات")
+        header.addView(label(titles[tab], 22f), weighted())
+        header.addView(pill("تجربة الكيبورد", sky, Color.WHITE) { tryKeyboard() })
+        root.addView(header)
+
+        val body = column().apply { setPadding(dp(14), dp(6), dp(14), dp(20)) }
+        when (tab) {
+            0 -> themesPage(body)
+            1 -> emojiPage(body)
+            else -> settingsPage(body)
+        }
+        val view = ScrollView(this).apply { addView(body); setBackgroundColor(pale) }
+        scroll = view
+        root.addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val nav = row().apply { setPadding(0, dp(6), 0, dp(6)) }
+        val icons = listOf(R.drawable.ic_palette, R.drawable.ic_emoji, R.drawable.ic_settings)
+        titles.forEachIndexed { i, title ->
+            val color = if (i == tab) sky else gray
+            val item = column().apply {
+                gravity = Gravity.CENTER
+                addView(icon(icons[i], color))
+                addView(label(title, 12f, color))
+                setOnClickListener { tab = i; scroll = null; render() }
+            }
+            nav.addView(item, weighted())
+        }
+        root.addView(nav)
+        setContentView(root)
+        WindowInsetsControllerCompat(window, root).isAppearanceLightStatusBars = true
+        view.post { view.scrollTo(0, position) }
+    }
+
+    private fun setupCard(body: LinearLayout) {
+        val manager = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        val enabled = manager.enabledInputMethodList.any { it.packageName == packageName }
+        val current = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        if (current?.startsWith("$packageName/") == true) return
+        body.addView(pill(if (enabled) "١. تم التفعيل ✓" else "١. تفعيل الكيبورد",
+            if (enabled) Color.WHITE else sky, if (enabled) gray else Color.WHITE) {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        })
+        body.addView(pill("٢. اختيار الكيبورد", if (enabled) sky else Color.WHITE,
+            if (enabled) Color.WHITE else gray) { manager.showInputMethodPicker() })
+    }
+
+    private fun themesPage(body: LinearLayout) {
+        setupCard(body)
+        val tools = row()
+        fun tool(res: Int, title: String, action: () -> Unit) {
+            tools.addView(column().apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(12), 0, dp(12))
+                addView(icon(res, sky, 36))
+                addView(label(title, 13f, gray))
+                setOnClickListener { action() }
+            }, weighted())
+        }
+        tool(R.drawable.ic_size, "اختيار صورة") { pickImage.launch("image/*") }
+        tool(R.drawable.ic_palette, "لون مخصص") { hueDialog() }
+        tool(R.drawable.ic_trash, "إزالة الصورة") {
+            KeyboardPrefs.backgroundFile(this).delete()
+            toast("تمت إزالة الصورة")
+        }
+        body.addView(tools)
+        KeyboardPrefs.themes.chunked(2).forEach { pair ->
+            val line = row()
+            pair.forEach { line.addView(themeCard(it), weighted().apply { setMargins(dp(5), dp(5), dp(5), dp(5)) }) }
+            body.addView(line)
         }
     }
 
-    private fun navButton(label: String, tabIndex: Int, icon: Int): Button {
-        val active = activeBottomTab == tabIndex
-        return Button(this).apply {
-            text = label
-            textSize = 12f
-            stateListAnimator = null
-            setCompoundDrawablesWithIntrinsicBounds(null, tinted(icon, if (active) "#FFFFFF" else "#1B1740"), null, null)
-            setPadding(0, dp(8), 0, dp(6))
-            isAllCaps = false
-            setTextColor(if (active) Color.WHITE else Color.parseColor("#334155"))
-            background = GradientDrawable().apply {
-                setColor(if (active) Color.parseColor("#1B1740") else Color.parseColor("#F4F4FB"))
-                cornerRadius = 18f
+    private fun themeCard(theme: KeyboardThemePalette): View {
+        val selected = KeyboardPrefs.getThemeId(this) == theme.id
+        val preview = column().apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(6), dp(10), dp(6), dp(8))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(theme.backgroundColor, theme.backgroundEnd)).apply { cornerRadius = dp(14).toFloat() }
+        }
+        listOf("ضصقفغعهخ", "شسيبلات", "ظطذدزرو").forEach { letters ->
+            val line = row().apply { gravity = Gravity.CENTER }
+            letters.forEach { ch ->
+                line.addView(label(ch.toString(), 11f, theme.textColor).apply {
+                    gravity = Gravity.CENTER
+                    background = box(theme.keyColor, 4)
+                }, LinearLayout.LayoutParams(0, dp(24), 1f).apply { setMargins(dp(1), dp(2), dp(1), dp(2)) })
             }
-            layoutParams = LinearLayout.LayoutParams(0, dp(62), 1f).apply {
-                setMargins(6, 0, 6, 0)
-            }
+            preview.addView(line)
+        }
+        return column().apply {
+            setPadding(dp(4), dp(4), dp(4), dp(8))
+            background = box(Color.WHITE, 16).apply { if (selected) setStroke(dp(3), sky) }
+            addView(preview)
+            addView(label(if (selected) "✓ ${theme.name}" else theme.name, 14f, if (selected) sky else ink)
+                .apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
             setOnClickListener {
-                activeBottomTab = tabIndex
-                renderScreen()
+                KeyboardPrefs.setThemeId(this@MainActivity, theme.id)
+                KeyboardPrefs.backgroundFile(this@MainActivity).delete()
+                render()
             }
         }
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    private fun tinted(icon: Int, hex: String) =
-        androidx.core.content.ContextCompat.getDrawable(this, icon)!!.mutate().apply {
-            setTint(Color.parseColor(hex))
+    private fun hueDialog() {
+        val bar = SeekBar(this).apply {
+            max = 359
+            progress = KeyboardPrefs.getInt(this@MainActivity, "hue", 200)
+            setPadding(dp(24), dp(24), dp(24), dp(24))
         }
-
-    private fun sectionTitle(text: String): TextView {
-        return TextView(this).apply {
-            this.text = text
-            textSize = 17f
-            setTextColor(Color.parseColor("#1B1740"))
-            setPadding(4, 0, 0, 14)
+        fun paint(hue: Int) {
+            bar.thumb?.setTint(Color.HSVToColor(floatArrayOf(hue.toFloat(), 0.8f, 0.9f)))
         }
+        paint(bar.progress)
+        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) = paint(value)
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        AlertDialog.Builder(this).setTitle("اختر اللون").setView(bar)
+            .setPositiveButton("حفظ") { _, _ ->
+                KeyboardPrefs.setInt(this, "hue", bar.progress)
+                KeyboardPrefs.setThemeId(this, 100)
+                KeyboardPrefs.backgroundFile(this).delete()
+                render()
+            }.setNegativeButton("إلغاء", null).show()
     }
 
-    private fun makeOptionSelectorCard(
-        title: String,
-        options: List<Pair<String, Int>>,
-        current: Int,
-        accentHex: String,
-        onSelect: (Int) -> Unit
-    ): LinearLayout {
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(20, 18, 20, 18)
-            background = GradientDrawable().apply {
-                setColor(Color.WHITE)
-                cornerRadius = 24f
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, 18) }
-
-            addView(TextView(this@MainActivity).apply {
-                text = title
-                textSize = 15f
-                setTextColor(Color.parseColor("#1B1740"))
-                setPadding(8, 0, 8, 12)
-            })
-
-            val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
-            options.forEach { (label, value) ->
-                val isChosen = current == value
-                row.addView(Button(this@MainActivity).apply {
-                    text = label
-                    isAllCaps = false
-                    setTextColor(if (isChosen) Color.WHITE else Color.parseColor("#1E293B"))
-                    background = GradientDrawable().apply {
-                        setColor(if (isChosen) Color.parseColor(accentHex) else Color.parseColor("#E2E8F0"))
-                        cornerRadius = 16f
-                    }
-                    layoutParams = LinearLayout.LayoutParams(0, 96, 1f).apply {
-                        setMargins(6, 0, 6, 0)
-                    }
-                    setOnClickListener { onSelect(value) }
-                })
-            }
-            addView(row)
-        }
-    }
-
-    private fun makeThemeCard(
-        title: String,
-        subtitle: String,
-        bgHex: String,
-        keyHex: String,
-        accentHex: String,
-        themeId: Int
-    ): LinearLayout {
-        val selected = KeyboardPrefs.getThemeId(this) == themeId
-        val isDark = themeId == 1 || themeId == 2
-        val textColor = if (isDark) Color.WHITE else Color.parseColor("#1B1740")
-        val subColor = if (isDark) Color.parseColor("#CBD5E1") else Color.parseColor("#475569")
-
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(18, 20, 18, 20)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor(bgHex))
-                cornerRadius = 26f
-                setStroke(if (selected) 7 else 3, Color.parseColor(accentHex))
-            }
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                setMargins(8, 0, 8, 0)
-            }
-            setOnClickListener {
-                KeyboardPrefs.setThemeId(this@MainActivity, themeId)
-                Toast.makeText(this@MainActivity, "تم تفعيل ثيم: $title", Toast.LENGTH_SHORT).show()
-                renderScreen()
-            }
-
-            addView(TextView(this@MainActivity).apply {
-                text = if (selected) "✓ ج ح خ هـ" else "ج ح خ هـ"
-                textSize = 14f
-                gravity = Gravity.CENTER
-                setTextColor(textColor)
-                setPadding(16, 10, 16, 10)
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor(keyHex))
-                    cornerRadius = 14f
+    private fun emojiPage(body: LinearLayout) {
+        body.addView(label("اضغط على أي إيموجي لنسخه", 14f, gray))
+        KeyboardExtras.emojiCategories.forEach { (name, all) ->
+            val card = column().apply { background = box(Color.WHITE, 16); setPadding(dp(8), dp(8), dp(8), dp(8)) }
+            all.split(" ").take(18).chunked(6).forEach { chunk ->
+                val line = row()
+                chunk.forEach { emoji ->
+                    line.addView(label(emoji, 26f).apply {
+                        gravity = Gravity.CENTER
+                        setPadding(0, dp(6), 0, dp(6))
+                        setOnClickListener {
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("emoji", emoji))
+                            toast("تم النسخ $emoji")
+                        }
+                    }, weighted())
                 }
-            })
-
-            addView(TextView(this@MainActivity).apply {
-                text = title
-                textSize = 15f
-                gravity = Gravity.CENTER
-                setTextColor(textColor)
-                setPadding(0, 12, 0, 2)
-            })
-
-            addView(TextView(this@MainActivity).apply {
-                text = subtitle
-                textSize = 11.5f
-                gravity = Gravity.CENTER
-                setTextColor(subColor)
-            })
+                card.addView(line)
+            }
+            body.addView(label(name, 20f).apply { setPadding(dp(4), dp(12), 0, dp(6)) })
+            body.addView(card)
         }
     }
 
-    private fun makeFeatureTile(
-        title: String,
-        subtitle: String,
-        accentHex: String,
-        icon: Int,
-        full: Boolean = false,
-        onClick: () -> Unit
-    ): LinearLayout {
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(20, 22, 20, 22)
-            background = GradientDrawable().apply {
-                setColor(Color.WHITE)
-                cornerRadius = 24f
-                }
-            layoutParams = LinearLayout.LayoutParams(
-                if (full) ViewGroup.LayoutParams.MATCH_PARENT else 0,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                if (full) 0f else 1f
-            ).apply {
-                setMargins(8, 0, 8, 0)
-            }
-            setOnClickListener { onClick() }
+    private fun group(body: LinearLayout): LinearLayout {
+        val card = column().apply { background = box(Color.WHITE, 16) }
+        body.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        return card
+    }
 
-            addView(android.widget.ImageView(this@MainActivity).apply {
-                setImageDrawable(tinted(icon, accentHex))
-            }, LinearLayout.LayoutParams(dp(28), dp(28)).apply { bottomMargin = dp(8) })
-            addView(TextView(this@MainActivity).apply {
-                text = title
-                textSize = 15f
-                setTextColor(Color.parseColor("#1B1740"))
-            })
-            addView(TextView(this@MainActivity).apply {
-                text = subtitle
-                textSize = 12f
-                setTextColor(Color.parseColor(accentHex))
-                setPadding(0, 6, 0, 0)
+    private fun LinearLayout.item(res: Int, title: String, value: String = "‹", action: () -> Unit) {
+        val line = row().apply {
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setOnClickListener { action() }
+        }
+        line.addView(icon(res, sky, 24))
+        line.addView(label(title).apply { setPadding(dp(14), 0, dp(14), 0) }, weighted())
+        line.addView(label(value, 14f, gray))
+        addView(line)
+    }
+
+    private fun LinearLayout.choice(res: Int, title: String, names: List<String>, values: List<Int>,
+                                    current: Int, save: (Int) -> Unit) {
+        val index = values.indexOf(current).coerceAtLeast(0)
+        item(res, title, names[index]) {
+            AlertDialog.Builder(this@MainActivity).setTitle(title)
+                .setSingleChoiceItems(names.toTypedArray(), index) { dialog, which ->
+                    save(values[which])
+                    dialog.dismiss()
+                    render()
+                }.show()
+        }
+    }
+
+    private fun settingsPage(body: LinearLayout) {
+        fun pref(key: String, default: Int) = KeyboardPrefs.getInt(this, key, default)
+        fun put(key: String): (Int) -> Unit = { KeyboardPrefs.setInt(this, key, it) }
+        val sizes = listOf("صغير", "متوسط", "كبير")
+
+        group(body).apply {
+            choice(R.drawable.ic_bell, "صوت الكتابة", listOf("إيقاف", "هادئ", "متوسط", "عالي"),
+                listOf(0, 40, 70, 100), pref("sound", 40), put("sound"))
+            val vibrate = KeyboardPrefs.isVibrateEnabled(this@MainActivity)
+            item(R.drawable.ic_keyboard, "الاهتزاز", if (vibrate) "مفعل" else "متوقف") {
+                KeyboardPrefs.setVibrateEnabled(this@MainActivity, !vibrate)
+                render()
+            }
+        }
+        group(body).apply {
+            choice(R.drawable.ic_size, "حجم الكيبورد", sizes, listOf(0, 1, 2),
+                KeyboardPrefs.getKeyboardSize(this@MainActivity)) { KeyboardPrefs.setKeyboardSize(this@MainActivity, it) }
+            choice(R.drawable.ic_settings, "حجم الخط", sizes, listOf(0, 1, 2),
+                KeyboardPrefs.getFontSize(this@MainActivity)) { KeyboardPrefs.setFontSize(this@MainActivity, it) }
+            choice(R.drawable.ic_palette, "نعومة الأزرار", listOf("خفيفة", "ناعمة", "دائرية"),
+                listOf(6, 12, 22), pref("radius", 12), put("radius"))
+        }
+        group(body).apply {
+            item(R.drawable.ic_clipboard, "الجمل المستخدمة") {
+                listDialog("الجمل المستخدمة", KeyboardPrefs.getPhrases(this@MainActivity)) {
+                    KeyboardPrefs.setPhrases(this@MainActivity, it)
+                }
+            }
+            item(R.drawable.ic_check, "قاموسي") {
+                val words = getSharedPreferences("kb_words", Context.MODE_PRIVATE)
+                listDialog("قاموسي", words.all.keys.sorted()) { list ->
+                    val editor = words.edit().clear()
+                    list.forEach { editor.putInt(it, 5) }
+                    editor.apply()
+                }
+            }
+            item(R.drawable.ic_trash, "مسح الحافظة المؤقتة") {
+                ClipboardStore.clear()
+                toast("تم المسح")
+            }
+        }
+        group(body).apply {
+            if (Build.VERSION.SDK_INT >= 33) {
+                item(R.drawable.ic_bell, "تفعيل الإشعارات") {
+                    ActivityCompat.requestPermissions(this@MainActivity,
+                        arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+                }
+            }
+            item(R.drawable.ic_enter, "مشاركة التطبيق") {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, "جرّب تطبيق الكيبورد العربي")
+                startActivity(Intent.createChooser(send, "مشاركة"))
+            }
+        }
+        body.addView(label("الإصدار " + packageManager.getPackageInfo(packageName, 0).versionName, 13f, gray)
+            .apply { gravity = Gravity.CENTER })
+    }
+
+    // إضافة عنصر جديد، والضغط على عنصر موجود يحذفه
+    private fun listDialog(title: String, items: List<String>, save: (List<String>) -> Unit) {
+        val input = EditText(this).apply { hint = "اكتب هنا للإضافة" }
+        val content = column().apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
+        val dialog = AlertDialog.Builder(this).setTitle(title)
+            .setView(ScrollView(this).apply { addView(content) })
+            .setPositiveButton("إضافة") { _, _ ->
+                val value = input.text.toString().trim()
+                if (value.isNotEmpty()) save(items + value)
+            }.setNegativeButton("إغلاق", null).create()
+        items.forEach { entry ->
+            content.addView(pill("$entry   ✕", pale, ContextCompat.getColor(this, android.R.color.black)) {
+                save(items - entry)
+                dialog.dismiss()
             })
         }
+        dialog.show()
+    }
+
+    private fun tryKeyboard() {
+        val input = EditText(this).apply { hint = "اكتب هنا..."; minLines = 3 }
+        AlertDialog.Builder(this).setTitle("تجربة الكيبورد").setView(input)
+            .setPositiveButton("تم", null).show()
+        input.requestFocus()
     }
 }

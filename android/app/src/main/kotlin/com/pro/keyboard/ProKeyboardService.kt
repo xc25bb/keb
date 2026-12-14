@@ -284,6 +284,11 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     }
 
     override fun onVibrate() {
+        val volume = KeyboardPrefs.getInt(this, "sound", 40)
+        if (volume > 0) {
+            (getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager)
+                .playSoundEffect(android.media.AudioManager.FX_KEYPRESS_STANDARD, volume / 100f)
+        }
         if (!KeyboardPrefs.isVibrateEnabled(this)) return
         val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

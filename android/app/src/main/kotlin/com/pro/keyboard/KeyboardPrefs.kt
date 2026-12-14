@@ -12,7 +12,8 @@ data class KeyboardThemePalette(
     val textColor: Int,
     val subTextColor: Int,
     val accentColor: Int,
-    val previewBubbleColor: Int
+    val previewBubbleColor: Int,
+    val backgroundEnd: Int = backgroundColor
 )
 
 object KeyboardPrefs {
@@ -88,41 +89,47 @@ object KeyboardPrefs {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean("clipboard", enabled).apply()
     }
 
+    private fun sp(context: Context) = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun getInt(context: Context, key: String, default: Int): Int = sp(context).getInt(key, default)
+    fun setInt(context: Context, key: String, value: Int) = sp(context).edit().putInt(key, value).apply()
+
+    fun getPhrases(context: Context): List<String> =
+        sp(context).getStringSet("phrases", emptySet())!!.toList().sorted()
+
+    fun setPhrases(context: Context, list: List<String>) =
+        sp(context).edit().putStringSet("phrases", list.toSet()).apply()
+
+    fun backgroundFile(context: Context) = java.io.File(context.filesDir, "kb_bg.jpg")
+
+    private fun c(hex: String) = Color.parseColor(hex)
+
+    private fun theme(id: Int, name: String, vararg h: String) = KeyboardThemePalette(
+        id, name, c(h[0]), c(h[2]), c(h[3]), c(h[4]), c(h[5]), c(h[6]), c(h[6]), c(h[1])
+    )
+
+    // الخلفية، نهاية التدرج، الزر، الزر الخاص، النص، النص الفرعي، اللون المميز
+    val themes: List<KeyboardThemePalette> by lazy {
+        listOf(
+            theme(0, "سماوي", "#E3F4FD", "#CBE8FA", "#FFFFFF", "#B4DBF4", "#10324A", "#5C87A6", "#0A8FF0"),
+            theme(1, "أسود ذهبي", "#14110A", "#14110A", "#2B2414", "#1F1A0E", "#F7E3A1", "#B79D55", "#C99A1E"),
+            theme(2, "أسود بسيط", "#0F1416", "#0F1416", "#232B2F", "#171D20", "#F1F5F6", "#8EA0A6", "#12B8A6"),
+            theme(3, "بنفسجي", "#3B1D52", "#7E3AA8", "#33FFFFFF", "#22FFFFFF", "#FFFFFF", "#D9C4EA", "#B45CF0"),
+            theme(4, "محيط", "#1F2F40", "#05589A", "#33FFFFFF", "#22FFFFFF", "#FFFFFF", "#BBD6EC", "#1E9BFF"),
+            theme(5, "وردي", "#FF6F91", "#E62BF2", "#44FFFFFF", "#2AFFFFFF", "#FFFFFF", "#FFE3F1", "#C2186B"),
+            theme(6, "فيروزي", "#26CDEB", "#35E3C4", "#F2FFFFFF", "#99FFFFFF", "#07404A", "#3D7E87", "#067C8C"),
+            theme(7, "رمضان", "#0B1233", "#1B1650", "#2AFFD675", "#1AFFD675", "#FFE9A8", "#CBB26A", "#B8860B")
+        )
+    }
+
     fun getPalette(context: Context): KeyboardThemePalette {
-        return when (getThemeId(context)) {
-            1 -> KeyboardThemePalette(
-                id = 1,
-                name = "زمردي",
-                backgroundColor = Color.parseColor("#0C1A18"),
-                keyColor = Color.parseColor("#17302C"),
-                specialKeyColor = Color.parseColor("#102421"),
-                textColor = Color.parseColor("#E8F7F2"),
-                subTextColor = Color.parseColor("#7FB5A6"),
-                accentColor = Color.parseColor("#12A884"),
-                previewBubbleColor = Color.parseColor("#0E8F70")
-            )
-            2 -> KeyboardThemePalette(
-                id = 2,
-                name = "ليلي بنفسجي",
-                backgroundColor = Color.parseColor("#12121C"),
-                keyColor = Color.parseColor("#26263D"),
-                specialKeyColor = Color.parseColor("#1A1A2B"),
-                textColor = Color.parseColor("#EEEEFA"),
-                subTextColor = Color.parseColor("#9A9AC0"),
-                accentColor = Color.parseColor("#7C6CFF"),
-                previewBubbleColor = Color.parseColor("#6656E8")
-            )
-            else -> KeyboardThemePalette(
-                id = 0,
-                name = "فجر فاتح",
-                backgroundColor = Color.parseColor("#ECEEF6"),
-                keyColor = Color.parseColor("#FFFFFF"),
-                specialKeyColor = Color.parseColor("#D5D9EA"),
-                textColor = Color.parseColor("#161A2E"),
-                subTextColor = Color.parseColor("#6B7192"),
-                accentColor = Color.parseColor("#5B4CF0"),
-                previewBubbleColor = Color.parseColor("#4A3CD6")
-            )
-        }
+        val id = getThemeId(context)
+        if (id != 100) return themes.getOrElse(id) { themes[0] }
+        val hsv = floatArrayOf(getInt(context, "hue", 200).toFloat(), 0.6f, 0.35f)
+        val dark = Color.HSVToColor(hsv)
+        hsv[2] = 0.65f
+        val light = Color.HSVToColor(hsv)
+        return KeyboardThemePalette(100, "مخصص", dark, c("#33FFFFFF"), c("#22FFFFFF"), Color.WHITE,
+            c("#D0E0EA"), light, light, light)
     }
 }
