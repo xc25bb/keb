@@ -413,6 +413,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
             }
         }
         lastSpace = if (text == " ") now else 0L
+        output = matchBrackets(output)
         currentInputConnection?.commitText(output, 1)
         if (!isArabic && isShift && mode == KeyboardMode.LETTERS) {
             isShift = false
@@ -467,6 +468,19 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         isShift = false
         mode = KeyboardMode.LETTERS
         refresh()
+    }
+
+    // في السطر العربي يعرض النظام الأقواس معكوسة، فنبدلها ليظهر ما ضغطته
+    private fun matchBrackets(text: String): String {
+        if (text.length != 1) return text
+        val pairs = "()[]{}<>«»﴾﴿"
+        val index = pairs.indexOf(text[0])
+        if (index < 0) return text
+        val strong = lineBeforeCursor().firstOrNull { it.isLetter() }
+        val rightToLeft = if (strong == null) isArabic else strong in '\u0600'..'\u06FF'
+        // ﴾﴿ لا ينعكسان تلقائياً
+        if (!rightToLeft || text[0] == '﴾' || text[0] == '﴿') return text
+        return pairs[index xor 1].toString()
     }
 
     private fun solid(color: Int, base: Int): Int =

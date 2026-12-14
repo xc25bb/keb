@@ -7,6 +7,7 @@ object Calculator {
             val i = "٠١٢٣٤٥٦٧٨٩".indexOf(c)
             if (i >= 0) '0' + i else c
         }.joinToString("").replace('×', '*').replace('÷', '/')
+            .replace(Regex("(\\d+(\\.\\d+)?)%")) { (it.groupValues[1].toDouble() / 100).toString() }
         val found = Regex("\\d+(\\.\\d+)?([-+*/]\\d+(\\.\\d+)?)+$").find(text)?.value ?: return null
         var total = 0.0
         Regex("[+-]?[^+-]+").findAll(found).forEach { term ->

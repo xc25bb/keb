@@ -21,7 +21,9 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.BaseAdapter
 import android.widget.FrameLayout
+import android.widget.ListView
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -69,6 +71,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
     private var cachedImage: Bitmap? = null
     private var emojiTab = 1
     private var expression = ""
+    private var lastSent = ""
     private var translating = false
     private var translation: TextView? = null
     private lateinit var top: FrameLayout
@@ -98,7 +101,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         }
         top = FrameLayout(context)
         top.addView(topBar(mode))
-        root.addView(top)
+        if (mode != KeyboardMode.CALC) root.addView(top)
         when (mode) {
             KeyboardMode.LETTERS, KeyboardMode.DECOR -> letters(root, isShift)
             KeyboardMode.SYMBOLS -> symbols(root, KeyboardLayouts.symbolRows, "=\\<", KeyboardMode.SYMBOLS_MORE)
@@ -191,7 +194,13 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
             val line = row()
             val last = index == rows.lastIndex
             if (last) line.addView(key(switchLabel, weight = 1.5f, bg = p.specialKeyColor) { actions.onSwitchMode(other) })
-            symbols.reversed().forEach { s ->
+            val ordered = symbols.reversed().toMutableList()
+            for (i in 0 until ordered.size - 1) {
+                if (ordered[i] + ordered[i + 1] in listOf(")(", "][", "}{", "><", "»«")) {
+                    ordered[i] = ordered[i + 1].also { ordered[i + 1] = ordered[i] }
+                }
+            }
+            ordered.forEach { s ->
                 val shown = if (!arabic) s else when (s) { "?" -> "؟"; ";" -> "؛"; else -> s }
                 line.addView(charKey(shown))
             }
@@ -247,12 +256,36 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         }
         show()
         root.addView(screen)
-        listOf("7 8 9 ÷", "4 5 6 ×", "1 2 3 -", ". 0 ⌫ +").forEach { keys ->
+        fun send(value: String) {
+            actions.onCommitText(value)
+            lastSent = value
+            expression = ""
+            show()
+        }
+        listOf("C % ⌫ ÷", "7 8 9 ×", "4 5 6 -", "1 2 3 +", "00 0 . =").forEach { keys ->
             val line = row()
             keys.split(" ").forEach { k ->
-                val special = k !in "0123456789."
-                line.addView(key(k, bg = if (special) p.specialKeyColor else p.keyColor) {
-                    expression = if (k == "⌫") expression.dropLast(1) else (expression + k).takeLast(40)
+                val bg = when {
+                    k == "=" -> p.accentColor
+                    k.all { it.isDigit() || it == '.' } -> p.keyColor
+                    else -> p.specialKeyColor
+                }
+                // الضغط المطول على الحذف يمسح كل شيء، وبعد الإرسال يمسح ما تم إرساله
+                val hold: (() -> Unit)? = if (k != "⌫") null else ({
+                    if (expression.isEmpty()) {
+                        repeat(lastSent.length) { actions.onDelete() }
+                        lastSent = ""
+                    }
+                    expression = ""
+                    show()
+                })
+                line.addView(key(k, bg = bg, fg = if (k == "=") Color.WHITE else p.textColor, onHold = hold) {
+                    when (k) {
+                        "C" -> expression = ""
+                        "⌫" -> if (expression.isEmpty()) actions.onDelete() else expression = expression.dropLast(1)
+                        "=" -> Calculator.calculate(expression)?.let { expression = it }
+                        else -> expression = (expression + k).takeLast(40)
+                    }
                     show()
                 })
             }
@@ -262,52 +295,78 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         actionsRow.addView(key(if (arabic) "ابج" else "ABC", bg = p.specialKeyColor) {
             actions.onSwitchMode(KeyboardMode.LETTERS)
         })
-        actionsRow.addView(key("C", bg = p.specialKeyColor) { expression = ""; show() })
         actionsRow.addView(key("إرسال العملية", weight = 2f, bg = p.accentColor, fg = Color.WHITE) {
             val result = Calculator.calculate(expression)
-            if (result != null) actions.onCommitText("$expression=$result")
+            if (result != null) send("$expression=$result")
         })
         actionsRow.addView(key("إرسال الناتج", weight = 2f, bg = p.accentColor, fg = Color.WHITE) {
-            val result = Calculator.calculate(expression)
-            if (result != null) actions.onCommitText(result)
+            val value = Calculator.calculate(expression) ?: expression
+            if (value.isNotEmpty()) send(value)
         })
         root.addView(actionsRow)
     }
 
     private fun emojis(root: LinearLayout) {
-        val prefs = context.getSharedPreferences("kb_recent", Context.MODE_PRIVATE)
-        fun recent() = prefs.getString("list", "")!!.split(" ").filter { it.isNotEmpty() }
-        fun pick(e: String) {
-            prefs.edit().putString("list", (listOf(e) + recent()).distinct().take(32).joinToString(" ")).apply()
-            actions.onCommitText(e)
-        }
+        val counts = context.getSharedPreferences("kb_freq", Context.MODE_PRIVATE)
+        val all = (KeyboardExtras.emojiCategories + KeyboardExtras.moreEmojis)
+            .flatMap { it.second.split(" ") }.distinct()
+        val frequent = counts.all.entries.sortedByDescending { it.value as? Int ?: 0 }.map { it.key }.take(40)
         val pack = KeyboardExtras.packs.getOrElse(KeyboardPrefs.getInt(context, "pack", 0)) { KeyboardExtras.packs[0] }
-        val categories = listOf("🕘" to "", "⭐" to pack.second) + KeyboardExtras.emojiCategories + KeyboardExtras.moreEmojis
-        val box = column()
-        fun fill() {
-            box.removeAllViews()
-            val list = if (emojiTab == 0) recent() else categories[emojiTab].second.split(" ")
-            list.chunked(8).forEach { chunk ->
-                val line = row()
-                chunk.forEach { e ->
-                    line.addView(key(e, bg = p.backgroundColor, vars = KeyboardExtras.tones(e)) { pick(e) })
+
+        // كل صف إما عنوان (عنصر واحد يبدأ بـ #) أو ثمانية إيموجي
+        val lines = mutableListOf<List<String>>()
+        fun section(title: String, items: List<String>) {
+            if (items.isEmpty()) return
+            lines.add(listOf("#$title"))
+            lines.addAll(items.chunked(8))
+        }
+        section("الأكثر استخداماً", frequent)
+        section(pack.first, pack.second.split(" "))
+        section("كل الإيموجي", all)
+
+        // القائمة تنشئ الصفوف الظاهرة فقط حتى يبقى التمرير سريعاً
+        val list = ListView(context).apply {
+            divider = null
+            isVerticalScrollBarEnabled = false
+            adapter = object : BaseAdapter() {
+                override fun getCount() = lines.size
+                override fun getItem(position: Int) = lines[position]
+                override fun getItemId(position: Int) = position.toLong()
+                override fun getView(position: Int, old: View?, parent: ViewGroup): View {
+                    val items = lines[position]
+                    val line = row()
+                    if (items[0].startsWith("#")) {
+                        line.addView(TextView(context).apply {
+                            text = items[0].drop(1)
+                            textSize = 13f
+                            gravity = Gravity.RIGHT
+                            setTextColor(p.subTextColor)
+                            setPadding(dp(8), 0, dp(8), 0)
+                        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    } else {
+                        items.forEach { e ->
+                            line.addView(key(e, bg = p.backgroundColor, vars = KeyboardExtras.tones(e)) {
+                                counts.edit().putInt(e, counts.getInt(e, 0) + 1).apply()
+                                actions.onCommitText(e)
+                            })
+                        }
+                        repeat(8 - items.size) { line.space(1f) }
+                    }
+                    return line
                 }
-                repeat(8 - chunk.size) { line.space(1f) }
-                box.addView(line)
             }
         }
-        val scroll = ScrollView(context).apply { addView(box) }
-        val tabs = row()
-        categories.forEachIndexed { i, category ->
-            tabs.addView(key(category.first, bg = p.specialKeyColor, height = dp(38)) {
-                emojiTab = i
-                fill()
-                scroll.scrollTo(0, 0)
-            })
-        }
-        fill()
-        root.addView(tabs)
-        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (h + dp(6)) * 3))
+        val full = (h + dp(6)) * 3
+        val board = LinearLayout(context)
+        board.addView(list, LinearLayout.LayoutParams(0, full, 9f))
+        // زر الحذف في نفس مكانه بالواجهة العربية: يمين الصف الثالث
+        val side = column()
+        repeat(2) { side.addView(View(context), LinearLayout.LayoutParams(1, h + dp(6))) }
+        val last = row()
+        last.addView(deleteKey(1f))
+        side.addView(last)
+        board.addView(side, LinearLayout.LayoutParams(0, full, 1.5f))
+        root.addView(board)
     }
 
     private fun decorPanel(root: LinearLayout) {
@@ -416,7 +475,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         val question = if (arabic) "؟" else "?"
         addView(key(comma, hint = question, preview = true, vars = KeyboardExtras.variants(comma)) { actions.onCommitText(comma) })
         addView(spaceKey())
-        if (mode == KeyboardMode.EMOJI || mode == KeyboardMode.CLIPBOARD) {
+        if (mode == KeyboardMode.CLIPBOARD) {
             addView(deleteKey(1f))
         } else {
             addView(key(".", hint = "!", preview = true, vars = KeyboardExtras.variants(".")) { actions.onCommitText(".") })
@@ -435,7 +494,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
     private fun spaceKey(): View {
         val style = KeyboardPrefs.getInt(context, "style", 0)
         val view = key(if (arabic && style > 0) "‹  زخرفة $style  ›" else null, R.drawable.ic_mic,
-            weight = 4.2f, fg = p.subTextColor, hint = if (arabic) "ع" else "En") {}
+            weight = 4.2f, fg = p.accentColor, hint = if (arabic) "ع" else "En") {}
         var startX = 0f
         var held = false
         val hold = Runnable {
