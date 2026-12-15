@@ -68,7 +68,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         clipboard.addPrimaryClipChangedListener {
             val sensitive = Build.VERSION.SDK_INT >= 24 && clipboard.primaryClipDescription?.extras
                 ?.getBoolean("android.content.extra.IS_SENSITIVE") == true
-            if (KeyboardPrefs.isClipboardEnabled(this) && !sensitive) {
+            if (KeyboardPrefs.isClipboardEnabled(this) && !sensitive && !KeyboardPrefs.flag(this, "incognito", false)) {
                 clipboard.primaryClip?.getItemAt(0)?.text?.toString()?.trim()?.let {
                     if (it.isNotEmpty()) {
                         pendingClip = it
@@ -127,7 +127,13 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     private fun refresh() {
         onHidePreview()
         hostView.removeAllViews()
-        hostView.addView(renderer.build(isArabic, isShift, mode, translateOn))
+        // وضع اليد الواحدة: الكيبورد أضيق وملتصق بجهة واحدة
+        val side = KeyboardPrefs.getInt(this, "oneHand", 0)
+        val width = if (side == 0) FrameLayout.LayoutParams.MATCH_PARENT
+            else (resources.displayMetrics.widthPixels * 0.86f).toInt()
+        val gravity = when (side) { 1 -> Gravity.LEFT; 2 -> Gravity.RIGHT; else -> Gravity.NO_GRAVITY }
+        hostView.addView(renderer.build(isArabic, isShift, mode, translateOn),
+            FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.WRAP_CONTENT, gravity))
         updateBars()
     }
 
@@ -147,7 +153,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
 
     private fun currentWord(): String = lineBeforeCursor().takeLastWhile { it.isLetter() || it in '\u064B'..'\u0652' }
 
-    private fun canLearn(): Boolean = !isPassword() &&
+    private fun canLearn(): Boolean = !isPassword() && !KeyboardPrefs.flag(this, "incognito", false) &&
         ((currentInputEditorInfo?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
 
     private fun wordsBefore(): List<String> =
@@ -178,7 +184,11 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
                 val words = when {
                     result != null -> listOf("=$result")
                     fieldExtras().isNotEmpty() -> fieldExtras()
-                    KeyboardPrefs.flag(this, "suggest") && KeyboardPrefs.getInt(this, "style", 0) == 0 -> Suggestions.get(this, word, previous, isArabic)
+                    KeyboardPrefs.flag(this, "suggest") && KeyboardPrefs.getInt(this, "style", 0) == 0 ->
+                        Suggestions.get(this, word, previous, isArabic).let { list ->
+                            val extra = Suggestions.special(word)
+                            if (extra.isEmpty()) list else list.take(1) + extra + list.drop(1)
+                        }
                     else -> emptyList()
                 }
                 val emojis = if (KeyboardPrefs.flag(this, "emojiSuggest"))
@@ -406,6 +416,13 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     override fun onCommitText(text: String) {
         if ((text == " " || text == "." || text == "،" || text == ",") ) {
             learnCurrent()
+        }
+        if (text == " " && !isPassword() && fieldExtras().isEmpty()) {
+            val token = lineBeforeCursor().substringAfterLast(' ')
+            Shortcuts.expand(this, token)?.let { full ->
+                currentInputConnection?.deleteSurroundingText(token.length, 0)
+                currentInputConnection?.commitText(full, 1)
+            }
         }
         val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString() ?: ""
         val afterWord = before.length == 2 && before[1] == ' ' && before[0].isLetter()

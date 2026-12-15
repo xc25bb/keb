@@ -59,6 +59,9 @@ internal fun MainActivity.settingsPage(body: LinearLayout) {
         item(R.drawable.ic_clipboard, "الجمل المستخدمة") {
             listDialog("الجمل المستخدمة", KeyboardPrefs.getPhrases(self)) { KeyboardPrefs.setPhrases(self, it) }
         }
+        item(R.drawable.ic_enter, "اختصارات النصوص") {
+            listDialog("اختصارات النصوص (اختصار=النص)", Shortcuts.all(self)) { Shortcuts.save(self, it) }
+        }
         item(R.drawable.ic_check, "قاموسي") {
             val words = getSharedPreferences("kb_words", Context.MODE_PRIVATE)
             listDialog("قاموسي", words.all.keys.sorted()) { list ->
@@ -74,6 +77,16 @@ internal fun MainActivity.settingsPage(body: LinearLayout) {
             ClipboardStore.load(self)
             ClipboardStore.clear()
             toast("تم المسح")
+        }
+    }
+    heading(body, "النسخ الاحتياطي")
+    group(body).apply {
+        item(R.drawable.ic_enter, "تصدير الإعدادات والقاموس") {
+            saveBackup.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/json").putExtra(Intent.EXTRA_TITLE, "golden-keyboard-backup.json"))
+        }
+        item(R.drawable.ic_back, "استيراد نسخة احتياطية") {
+            loadBackup.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"))
         }
     }
     heading(body, "حول التطبيق")

@@ -17,7 +17,7 @@ data class KeyboardThemePalette(
 )
 
 object KeyboardPrefs {
-    private const val PREFS_NAME = "kb_prefs"
+    const val PREFS_NAME = "kb_prefs"
 
     // 0: صغير، 1: متوسط، 2: كبير
     fun getKeyboardSize(context: Context): Int =
@@ -93,6 +93,9 @@ object KeyboardPrefs {
 
     fun getInt(context: Context, key: String, default: Int): Int = sp(context).getInt(key, default)
     fun setInt(context: Context, key: String, value: Int) = sp(context).edit().putInt(key, value).apply()
+
+    val fontFaces = listOf("sans-serif", "sans-serif-medium", "serif", "sans-serif-condensed", "cursive", "monospace")
+    val fontNames = listOf("افتراضي", "عريض", "نسخ", "ضيق", "حر", "ثابت")
 
     fun flag(context: Context, key: String, default: Boolean = true): Boolean =
         getInt(context, key, if (default) 1 else 0) == 1

@@ -42,5 +42,7 @@ internal fun MainActivity.toolbarPage(body: LinearLayout) {
         toggle(R.drawable.ic_clipboard, "الحافظة", "tb_clipboard")
         toggle(R.drawable.ic_emoji, "الإيموجي", "tb_emoji")
         toggle(R.drawable.ic_calc, "الآلة الحاسبة", "tb_calc")
+        toggle(R.drawable.ic_eye, "وضع التخفي", "tb_incognito")
+        toggle(R.drawable.ic_hand, "اليد الواحدة", "tb_onehand")
     }
 }

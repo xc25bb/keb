@@ -32,6 +32,42 @@ object Suggestions {
         }
     }
 
+    private val misspelled = mapOf("لاكن" to "لكن", "هاذا" to "هذا", "هاذه" to "هذه", "هاذي" to "هذه",
+        "ذالك" to "ذلك", "اولائك" to "أولئك", "انشالله" to "إن شاء الله", "الى" to "إلى", "اذا" to "إذا", "ان" to "أن")
+
+    // تصحيح الهمزات والتاء المربوطة والألف المقصورة بالاعتماد على القاموس
+    private fun spell(context: Context, typed: String): List<String> {
+        val dictionary = (arabic + prefs(context).all.keys).toSet()
+        val guesses = mutableListOf<String>()
+        misspelled[typed]?.let { guesses.add(it) }
+        if (typed.startsWith("ا")) { guesses.add("أ" + typed.drop(1)); guesses.add("إ" + typed.drop(1)) }
+        if (typed.endsWith("ه")) guesses.add(typed.dropLast(1) + "ة")
+        if (typed.endsWith("ي")) guesses.add(typed.dropLast(1) + "ى")
+        if (typed.endsWith("ى")) guesses.add(typed.dropLast(1) + "ي")
+        return guesses.filter { it in dictionary || it in misspelled.values }.distinct()
+    }
+
+    // التاريخ والوقت عند كتابة كلمة مثل "اليوم" أو "الساعة"
+    fun special(word: String): List<String> {
+        val now = java.util.Date()
+        val time = java.text.SimpleDateFormat("hh:mm a", java.util.Locale("ar")).format(now)
+        val date = java.text.SimpleDateFormat("d MMMM yyyy", java.util.Locale("ar")).format(now)
+        return when (word.lowercase()) {
+            "اليوم", "التاريخ", "today", "date" -> listOf(date) + hijri()
+            "الساعة", "الوقت", "time" -> listOf(time)
+            else -> emptyList()
+        }
+    }
+
+    private fun hijri(): List<String> {
+        if (android.os.Build.VERSION.SDK_INT < 24) return emptyList()
+        val months = listOf("محرم", "صفر", "ربيع الأول", "ربيع الآخر", "جمادى الأولى", "جمادى الآخرة", "رجب",
+            "شعبان", "رمضان", "شوال", "ذو القعدة", "ذو الحجة")
+        val calendar = android.icu.util.IslamicCalendar()
+        return listOf("${calendar.get(android.icu.util.Calendar.DAY_OF_MONTH)} " +
+            "${months[calendar.get(android.icu.util.Calendar.MONTH)]} ${calendar.get(android.icu.util.Calendar.YEAR)} هـ")
+    }
+
     fun get(context: Context, typed: String, previous: String, arabicLayout: Boolean): List<String> {
         val next = pairs(context).all.entries
             .filter { previous.isNotEmpty() && it.key.startsWith("$previous>") }
@@ -46,6 +82,7 @@ object Suggestions {
             return if (previous.isEmpty()) emptyList() else (next + learned + base).distinct().take(12)
         }
         val matches = (next + learned + base).filter { it.startsWith(typed, ignoreCase = true) && it != typed }
-        return (listOf(typed) + matches).distinct().take(12)
+        val fixes = if (!latin && KeyboardPrefs.flag(context, "spell")) spell(context, typed) else emptyList()
+        return (listOf(typed) + fixes + matches).distinct().take(12)
     }
 }

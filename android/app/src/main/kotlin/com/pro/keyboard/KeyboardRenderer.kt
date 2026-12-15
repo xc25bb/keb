@@ -81,6 +81,8 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
     private var clipTab = 0
     private var menuFor: String? = null
     private var faces = false
+    private var face: Typeface = Typeface.DEFAULT
+    private val flips = BooleanArray(4)
     private var translating = false
     private var translation: TextView? = null
     private lateinit var top: FrameLayout
@@ -91,6 +93,8 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
 
     fun build(isArabic: Boolean, isShift: Boolean, mode: KeyboardMode, translate: Boolean): View {
         translating = translate
+        face = Typeface.create(KeyboardPrefs.fontFaces.getOrElse(KeyboardPrefs.getInt(context, "font", 0)) { "sans-serif" },
+            Typeface.NORMAL)
         translation = null
         p = KeyboardPrefs.getPalette(context)
         h = KeyboardPrefs.getKeyHeightPx(context)
@@ -158,6 +162,15 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         }
         fun toggle(target: KeyboardMode) =
             actions.onSwitchMode(if (mode == target) KeyboardMode.LETTERS else target)
+        if (on("tb_incognito")) item(R.drawable.ic_eye, null, on("incognito", false)) {
+            KeyboardPrefs.setInt(context, "incognito", if (on("incognito", false)) 0 else 1)
+            actions.onRefresh()
+        }
+        if (on("tb_onehand")) item(R.drawable.ic_hand, null, KeyboardPrefs.getInt(context, "oneHand", 0) != 0) {
+            val next = when (KeyboardPrefs.getInt(context, "oneHand", 0)) { 0 -> 2; 2 -> 1; else -> 0 }
+            KeyboardPrefs.setInt(context, "oneHand", next)
+            actions.onRefresh()
+        }
         if (on("tb_calc")) item(R.drawable.ic_calc, null, mode == KeyboardMode.CALC) { toggle(KeyboardMode.CALC) }
         item(R.drawable.ic_settings, null, false) { actions.onOpenAppSettings() }
         if (on("tb_emoji")) item(R.drawable.ic_emoji, null, mode == KeyboardMode.EMOJI) { toggle(KeyboardMode.EMOJI) }
@@ -175,6 +188,13 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
             val numbers = row()
             (1..10).forEach { numbers.addView(charKey(digit(it % 10))) }
             root.addView(numbers)
+        }
+        if (on("tashkeel", false)) {
+            val marks = row()
+            "\u064E \u064F \u0650 \u0651 \u0652 \u064B \u064C \u064D".split(" ").forEach { mark ->
+                marks.addView(key("\u25CC$mark", bg = p.specialKeyColor, height = dp(38)) { actions.onCommitText(mark) })
+            }
+            root.addView(marks)
         }
         if (on("arrows", false)) {
             val arrows = row()
@@ -265,10 +285,10 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         val screen = card("", p.keyColor, p.textColor) {}
         screen.textSize = 22f
         screen.gravity = Gravity.RIGHT
+        fun result() = Calculator.calculate(expression)
         fun show() {
-            val result = Calculator.calculate(expression)
             screen.text = if (expression.isEmpty()) "0" else
-                expression + (if (result != null) "  =  $result" else "")
+                expression + (result()?.let { "  =  $it" } ?: "")
         }
         show()
         root.addView(screen)
@@ -278,48 +298,67 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
             expression = ""
             show()
         }
-        listOf("C % ⌫ ÷", "7 8 9 ×", "4 5 6 -", "1 2 3 +", "00 0 . =").forEach { keys ->
+        val small = dp(44)
+        listOf("7 8 9 ÷", "4 5 6 ×", "1 2 3 -", "0 . % +").forEach { keys ->
             val line = row()
             keys.split(" ").forEach { k ->
-                val bg = when {
-                    k == "=" -> p.accentColor
-                    k.all { it.isDigit() || it == '.' } -> p.keyColor
-                    else -> p.specialKeyColor
-                }
-                // الضغط المطول على الحذف يمسح كل شيء، وبعد الإرسال يمسح ما تم إرساله
-                val hold: (() -> Unit)? = if (k != "⌫") null else ({
-                    if (expression.isEmpty()) {
-                        repeat(lastSent.length) { actions.onDelete() }
-                        lastSent = ""
-                    }
-                    expression = ""
-                    show()
-                })
-                line.addView(key(k, bg = bg, fg = if (k == "=") Color.WHITE else p.textColor, onHold = hold) {
-                    when (k) {
-                        "C" -> expression = ""
-                        "⌫" -> if (expression.isEmpty()) actions.onDelete() else expression = expression.dropLast(1)
-                        "=" -> Calculator.calculate(expression)?.let { expression = it }
-                        else -> expression = (expression + k).takeLast(40)
-                    }
+                val number = k.all { it.isDigit() || it == '.' }
+                line.addView(key(k, bg = if (number) p.keyColor else p.specialKeyColor, height = small) {
+                    expression = (expression + k).takeLast(40)
                     show()
                 })
             }
             root.addView(line)
         }
-        val actionsRow = row()
-        actionsRow.addView(key(null, R.drawable.ic_back, bg = p.specialKeyColor) {
-            actions.onSwitchMode(KeyboardMode.LETTERS)
+        // تحويل الوحدات، والضغط ثانية يعكس الاتجاه، وزر لكتابة الرقم بالكلمات
+        val converters = listOf(
+            Triple("كم⇄ميل", { x: Double -> x * 0.621371 }, { x: Double -> x / 0.621371 }),
+            Triple("كغ⇄رطل", { x: Double -> x * 2.20462 }, { x: Double -> x / 2.20462 }),
+            Triple("°م⇄°ف", { x: Double -> x * 9 / 5 + 32 }, { x: Double -> (x - 32) * 5 / 9 }),
+            Triple("سم⇄إنش", { x: Double -> x / 2.54 }, { x: Double -> x * 2.54 })
+        )
+        val tools = row()
+        converters.forEachIndexed { i, (title, forward, backward) ->
+            tools.addView(key(title, bg = p.specialKeyColor, height = dp(36)) {
+                val value = (result() ?: expression).toDoubleOrNull()
+                if (value != null) {
+                    val converted = (if (flips[i]) backward else forward)(value)
+                    flips[i] = !flips[i]
+                    expression = if (converted == Math.floor(converted) && Math.abs(converted) < 1e12)
+                        converted.toLong().toString() else String.format(java.util.Locale.US, "%.4f", converted).trimEnd('0').trimEnd('.')
+                    show()
+                }
+            })
+        }
+        tools.addView(key("كلمات", bg = p.specialKeyColor, height = dp(36)) {
+            (result() ?: expression).toDoubleOrNull()?.let { actions.onCommitText(Calculator.words(it.toLong())) }
         })
-        actionsRow.addView(key("إرسال العملية", weight = 2f, bg = p.accentColor, fg = Color.WHITE) {
-            val result = Calculator.calculate(expression)
-            if (result != null) send("$expression=$result")
+        root.addView(tools)
+        val bottom = row()
+        bottom.addView(key(null, R.drawable.ic_back, bg = p.specialKeyColor) { actions.onSwitchMode(KeyboardMode.LETTERS) })
+        bottom.addView(key("C", bg = p.specialKeyColor) { expression = ""; show() })
+        // الحذف: ضغطة تمسح رقماً، والضغط المطول يمسح الكل، وبعد الإرسال يمسح ما أُرسل
+        val delete = key("⌫", bg = p.specialKeyColor, onHold = {
+            if (expression.isEmpty()) {
+                repeat(lastSent.length) { actions.onDelete() }
+                lastSent = ""
+            }
+            expression = ""
+            show()
+        }) {
+            if (expression.isEmpty()) actions.onDelete() else expression = expression.dropLast(1)
+            show()
+        }
+        bottom.addView(delete)
+        bottom.addView(key("=", bg = p.accentColor, fg = Color.WHITE) { result()?.let { expression = it }; show() })
+        bottom.addView(key("إرسال العملية", weight = 1.8f, bg = p.accentColor, fg = Color.WHITE) {
+            result()?.let { send("$expression=$it") }
         })
-        actionsRow.addView(key("إرسال الناتج", weight = 2f, bg = p.accentColor, fg = Color.WHITE) {
-            val value = Calculator.calculate(expression) ?: expression
+        bottom.addView(key("إرسال الناتج", weight = 1.8f, bg = p.accentColor, fg = Color.WHITE) {
+            val value = result() ?: expression
             if (value.isNotEmpty()) send(value)
         })
-        root.addView(actionsRow)
+        root.addView(bottom)
     }
 
     private fun emojis(root: LinearLayout) {
@@ -733,6 +772,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
                 textSize = if (label.length > 2) 14f else letterSize
                 gravity = Gravity.CENTER
                 includeFontPadding = false
+                typeface = face
                 setTextColor(fg)
             }, FrameLayout.LayoutParams(-1, -1))
         } else {

@@ -70,6 +70,17 @@ class MainActivity : AppCompatActivity() {
 
     internal var cropView: CropView? = null
 
+    internal val saveBackup = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.data?.let { toast(if (Backup.export(this, it)) "تم حفظ النسخة الاحتياطية" else "تعذر الحفظ") }
+    }
+
+    internal val loadBackup = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.data?.let {
+            toast(if (Backup.import(this, it)) "تمت استعادة النسخة" else "الملف غير صالح")
+            render()
+        }
+    }
+
     internal fun loadImage(uri: Uri): Bitmap? {
         if (Build.VERSION.SDK_INT >= 28) {
             // ImageDecoder يراعي اتجاه صور الكاميرا

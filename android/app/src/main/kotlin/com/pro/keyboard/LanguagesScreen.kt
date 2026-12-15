@@ -59,6 +59,11 @@ internal fun MainActivity.languagesPage(body: LinearLayout) {
         choice(R.drawable.ic_keyboard, "شكل الأرقام", listOf("١٢٣", "123"), listOf(1, 0),
             if (arabicDigits) 1 else 0) { KeyboardPrefs.setInt(self, "arDigits", it) }
         toggle(R.drawable.ic_check, "رموز صغيرة على الأحرف", "hints")
+        toggle(R.drawable.ic_decor, "صف التشكيل فوق الحروف", "tashkeel", false)
+        choice(R.drawable.ic_keyboard, "خط المفاتيح", KeyboardPrefs.fontNames, KeyboardPrefs.fontNames.indices.toList(),
+            KeyboardPrefs.getInt(self, "font", 0)) { KeyboardPrefs.setInt(self, "font", it) }
+        choice(R.drawable.ic_left, "وضع اليد الواحدة", listOf("متوقف", "يمين", "يسار"), listOf(0, 2, 1),
+            KeyboardPrefs.getInt(self, "oneHand", 0)) { KeyboardPrefs.setInt(self, "oneHand", it) }
     }
     heading(body, "التحكم")
     group(body).apply {
