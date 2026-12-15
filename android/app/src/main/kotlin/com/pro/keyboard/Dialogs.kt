@@ -37,6 +37,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 internal fun MainActivity.open(page: Int) {
+    tab = 3
     inner = page
     scroll = null
     render()

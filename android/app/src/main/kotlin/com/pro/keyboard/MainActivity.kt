@@ -44,12 +44,14 @@ class MainActivity : AppCompatActivity() {
     internal val SMALL = 13f
 
     internal var tab = 0
+    private var slide = 0
     internal var inner = 0
     internal val self: MainActivity get() = this
-    internal val sky = Color.parseColor("#0A8FF0")
-    internal val ink = Color.parseColor("#17212B")
-    internal val gray = Color.parseColor("#7A8793")
-    internal val pale = Color.parseColor("#EEF5FA")
+    internal val sky = Color.parseColor("#1E88F5")
+    internal val ink = Color.parseColor("#0F1B2D")
+    internal val gray = Color.parseColor("#7B8794")
+    internal val soft = Color.parseColor("#E3F0FD")
+    internal val pale = Color.parseColor("#F3F7FB")
 
     internal val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@registerForActivityResult
@@ -151,7 +153,7 @@ class MainActivity : AppCompatActivity() {
         isAllCaps = false
         letterSpacing = 0f
         setTextColor(color)
-        background = box(fill, 30)
+        background = box(fill, 24)
         stateListAnimator = null
         gravity = Gravity.CENTER
         textAlignment = View.TEXT_ALIGNMENT_CENTER
@@ -163,6 +165,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     internal var scroll: ScrollView? = null
+
+    // انتقال لقسم محدد (مع صفحة داخلية اختيارية)
+    internal fun go(target: Int, page: Int = 0) {
+        slide = if (target == tab) 0 else if (target > tab) 1 else -1
+        tab = target
+        inner = page
+        scroll = null
+        render()
+    }
+
+    internal fun ripple(base: Int = Color.WHITE) = android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(Color.argb(40, 30, 136, 245)),
+        android.graphics.drawable.ColorDrawable(base), android.graphics.drawable.ColorDrawable(Color.WHITE))
 
     internal fun render() {
         val manager = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -183,21 +198,31 @@ class MainActivity : AppCompatActivity() {
         val position = scroll?.scrollY ?: 0
         val root = column().apply {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(pale)
             fitsSystemWindows = true
         }
-        val header = row().apply { setPadding(dp(20), dp(12), dp(20), dp(12)) }
-        val titles = listOf("الأشكال", "الإيموجي", "الإعدادات")
+        val titles = listOf("الرئيسية", "الثيمات", "الإيموجي", "الإعدادات")
         val pages = listOf("اللغات ولوحة المفاتيح", "مساعد الكتابة", "الشريط العلوي", "الأصوات والاهتزاز")
-        val heading = if (tab == 2 && inner > 0) pages[inner - 1] else titles[tab]
+        val heading = if (tab == 3 && inner > 0) pages[inner - 1] else titles[tab]
+        val header = row().apply {
+            setPadding(dp(20), dp(6), dp(16), dp(6))
+            setBackgroundColor(Color.WHITE)
+            elevation = dp(2).toFloat()
+        }
         header.addView(label(heading, TITLE, ink, true), weighted())
-        header.addView(pill("تجربة الكيبورد", sky, Color.WHITE) { tryKeyboard() })
-        root.addView(header)
+        header.addView(label("تجربة", SMALL, sky, true).apply {
+            gravity = Gravity.CENTER
+            background = box(soft, 18)
+            setPadding(dp(16), dp(7), dp(16), dp(7))
+            setOnClickListener { tryKeyboard() }
+        })
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(52)))
 
-        val body = column().apply { setPadding(dp(18), dp(14), dp(18), dp(28)) }
+        val body = column().apply { setPadding(dp(14), dp(12), dp(14), dp(24)) }
         when (tab) {
-            0 -> themesPage(body)
-            1 -> emojiPage(body)
+            0 -> homePage(body)
+            1 -> themesPage(body)
+            2 -> emojiPage(body)
             else -> when (inner) {
                 1 -> languagesPage(body)
                 4 -> soundPage(body)
@@ -206,20 +231,41 @@ class MainActivity : AppCompatActivity() {
                 else -> settingsPage(body)
             }
         }
-        val view = ScrollView(this).apply { addView(body); setBackgroundColor(pale) }
+        // سحب يمين أو يسار للتنقل بين الأقسام الرئيسية
+        val view = SwipeScrollView(this) { direction ->
+            val target = tab + direction
+            if (target in 0..3) go(target)
+        }.apply {
+            addView(body)
+            isVerticalScrollBarEnabled = false
+        }
         scroll = view
         root.addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val nav = row().apply { setPadding(0, dp(6), 0, dp(6)) }
-        val icons = listOf(R.drawable.ic_palette, R.drawable.ic_emoji, R.drawable.ic_settings)
+        val nav = row().apply {
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadii = floatArrayOf(dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), 0f, 0f, 0f, 0f)
+            }
+            elevation = dp(10).toFloat()
+        }
+        val icons = listOf(R.drawable.ic_keyboard, R.drawable.ic_palette, R.drawable.ic_emoji, R.drawable.ic_settings)
         titles.forEachIndexed { i, title ->
-            val color = if (i == tab) sky else gray
+            val active = i == tab
+            val color = if (active) sky else gray
             val item = column().apply {
-                addView(icon(icons[i], color).apply {
-                    (layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL
-                })
-                addView(label(title, SMALL, color).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2))
-                setOnClickListener { tab = i; inner = 0; scroll = null; render() }
+                background = ripple()
+                setPadding(0, dp(2), 0, dp(2))
+                val chip = LinearLayout(this@MainActivity).apply {
+                    gravity = Gravity.CENTER
+                    background = if (active) box(soft, 16) else null
+                    addView(icon(icons[i], color, 22))
+                }
+                addView(chip, LinearLayout.LayoutParams(dp(60), dp(32)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+                addView(label(title, SMALL - 1, color, active).apply { gravity = Gravity.CENTER },
+                    LinearLayout.LayoutParams(-1, -2))
+                setOnClickListener { go(i) }
             }
             nav.addView(item, weighted())
         }
@@ -227,17 +273,28 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
         WindowInsetsControllerCompat(window, root).isAppearanceLightStatusBars = true
         view.post { view.scrollTo(0, position) }
+        if (slide != 0) {
+            // انزلاق ناعم عند تغيير القسم
+            view.alpha = 0f
+            view.translationX = -slide * dp(40).toFloat()
+            view.animate().alpha(1f).translationX(0f).setDuration(200).start()
+            slide = 0
+        }
     }
 
     internal fun group(body: LinearLayout): LinearLayout {
-        val card = column().apply { background = box(Color.WHITE, 16) }
+        val card = column().apply {
+            background = box(Color.WHITE, 18)
+            elevation = dp(1).toFloat()
+        }
         body.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         return card
     }
 
     internal fun LinearLayout.item(res: Int, title: String, value: String = "‹", action: () -> Unit) {
         val line = row().apply {
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            background = ripple()
             setOnClickListener { action() }
         }
         line.addView(icon(res, sky, 24))
