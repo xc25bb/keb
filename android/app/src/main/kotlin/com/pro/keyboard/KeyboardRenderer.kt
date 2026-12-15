@@ -17,6 +17,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -59,6 +60,7 @@ interface KeyboardActions {
     fun onPasteClip()
     fun onDismissSuggestions()
     fun onRefresh()
+    fun onAddPhrase()
     fun onSwipeSpace(delta: Int)
     fun onApplyTranslation()
     fun onApplyDecor(styled: String)
@@ -76,6 +78,9 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
     private var expression = ""
     private var lastSent = ""
     private var confirmClear = false
+    private var clipTab = 0
+    private var menuFor: String? = null
+    private var faces = false
     private var translating = false
     private var translation: TextView? = null
     private lateinit var top: FrameLayout
@@ -105,7 +110,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         }
         top = FrameLayout(context)
         top.addView(topBar(mode))
-        if (mode != KeyboardMode.CALC && mode != KeyboardMode.CLIPBOARD) root.addView(top)
+        if (mode != KeyboardMode.CALC && mode != KeyboardMode.CLIPBOARD && mode != KeyboardMode.EMOJI) root.addView(top)
         when (mode) {
             KeyboardMode.LETTERS, KeyboardMode.DECOR -> letters(root, isShift)
             KeyboardMode.SYMBOLS -> symbols(root, KeyboardLayouts.symbolRows, "=\\<", KeyboardMode.SYMBOLS_MORE)
@@ -119,7 +124,9 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
             root.addView(clipboardBar())
         } else {
             confirmClear = false
-            if (mode != KeyboardMode.NUMPAD && mode != KeyboardMode.CALC) root.addView(bottomRow(mode))
+            if (mode != KeyboardMode.NUMPAD && mode != KeyboardMode.CALC && mode != KeyboardMode.EMOJI) {
+                root.addView(bottomRow(mode))
+            }
         }
         return root
     }
@@ -317,23 +324,34 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
 
     private fun emojis(root: LinearLayout) {
         val counts = context.getSharedPreferences("kb_freq", Context.MODE_PRIVATE)
-        val all = (KeyboardExtras.emojiCategories + KeyboardExtras.moreEmojis)
-            .flatMap { it.second.split(" ") }.distinct()
         val frequent = counts.all.entries.sortedByDescending { it.value as? Int ?: 0 }.map { it.key }.take(40)
-        val pack = KeyboardExtras.packs.getOrElse(KeyboardPrefs.getInt(context, "pack", 0)) { KeyboardExtras.packs[0] }
+        val categories = KeyboardExtras.emojiCategories + KeyboardExtras.moreEmojis +
+            listOf("✨" to KeyboardExtras.extraEmojis)
 
-        // كل صف إما عنوان (عنصر واحد يبدأ بـ #) أو ثمانية إيموجي
         val lines = mutableListOf<List<String>>()
-        fun section(title: String, items: List<String>) {
+        val jumps = mutableListOf<Pair<String, Int>>()
+        fun section(icon: String, items: List<String>) {
             if (items.isEmpty()) return
-            lines.add(listOf("#$title"))
-            lines.addAll(items.chunked(8))
+            jumps.add(icon to lines.size)
+            lines.addAll(items.chunked(if (faces) 2 else 8))
         }
-        section("الأكثر استخداماً", frequent)
-        section(pack.first, pack.second.split(" "))
-        section("كل الإيموجي", all)
+        if (faces) {
+            section("☺", KeyboardExtras.kaomoji)
+        } else {
+            section("🕘", frequent)
+            categories.forEach { (icon, all) -> section(icon, all.split(" ")) }
+        }
+        val columns = if (faces) 2 else 8
 
-        // القائمة تنشئ الصفوف الظاهرة فقط حتى يبقى التمرير سريعاً
+        val tabs = row()
+        listOf(false to "😀", true to "(✪‿✪)").forEach { (value, title) ->
+            tabs.addView(key(title, bg = if (faces == value) p.specialKeyColor else p.backgroundColor, height = dp(38)) {
+                faces = value
+                actions.onRefresh()
+            })
+        }
+        root.addView(tabs)
+
         val list = ListView(context).apply {
             divider = null
             isVerticalScrollBarEnabled = false
@@ -342,40 +360,38 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
                 override fun getItem(position: Int) = lines[position]
                 override fun getItemId(position: Int) = position.toLong()
                 override fun getView(position: Int, old: View?, parent: ViewGroup): View {
-                    val items = lines[position]
                     val line = row()
-                    if (items[0].startsWith("#")) {
-                        line.addView(TextView(context).apply {
-                            text = items[0].drop(1)
-                            textSize = 13f
-                            gravity = Gravity.RIGHT
-                            setTextColor(p.subTextColor)
-                            setPadding(dp(8), 0, dp(8), 0)
-                        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    } else {
-                        items.forEach { e ->
-                            line.addView(key(e, bg = p.backgroundColor, vars = KeyboardExtras.tones(e)) {
-                                counts.edit().putInt(e, counts.getInt(e, 0) + 1).apply()
-                                actions.onCommitText(e)
-                            })
-                        }
-                        repeat(8 - items.size) { line.space(1f) }
+                    lines[position].forEach { e ->
+                        line.addView(key(e, bg = p.backgroundColor,
+                            vars = if (faces) null else KeyboardExtras.tones(e)) {
+                            if (!faces) counts.edit().putInt(e, counts.getInt(e, 0) + 1).apply()
+                            actions.onCommitText(e)
+                        })
                     }
+                    repeat(columns - lines[position].size) { line.space(1f) }
                     return line
                 }
             }
         }
-        val full = (h + dp(6)) * 3
-        val board = LinearLayout(context)
-        board.addView(list, LinearLayout.LayoutParams(0, full, 9f))
-        // زر الحذف في نفس مكانه بالواجهة العربية: يمين الصف الثالث
-        val side = column()
-        repeat(2) { side.addView(View(context), LinearLayout.LayoutParams(1, h + dp(6))) }
-        val last = row()
-        last.addView(deleteKey(1f))
-        side.addView(last)
-        board.addView(side, LinearLayout.LayoutParams(0, full, 1.5f))
-        root.addView(board)
+        root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            (h + dp(6)) * 3 + KeyboardPrefs.getTopBarHeightPx(context) - dp(44)))
+
+        // الشريط السفلي: الأقسام (قفز داخل نفس القائمة)، ثم الحذف والرجوع
+        val bar = row()
+        val strip = LinearLayout(context)
+        jumps.forEach { (icon, index) ->
+            strip.addView(key(icon, bg = p.backgroundColor, height = dp(42)) { list.setSelection(index) },
+                LinearLayout.LayoutParams(dp(40), dp(42)))
+        }
+        bar.addView(HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(strip)
+        }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        bar.addView(deleteKey(1f), LinearLayout.LayoutParams(dp(46), dp(42)))
+        bar.addView(key(null, R.drawable.ic_keyboard, bg = p.specialKeyColor, height = dp(42)) {
+            actions.onSwitchMode(KeyboardMode.LETTERS)
+        }, LinearLayout.LayoutParams(dp(46), dp(42)))
+        root.addView(bar)
     }
 
     private fun decorPanel(root: LinearLayout) {
@@ -453,62 +469,114 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
 
     private fun clipboard(root: LinearLayout) {
         ClipboardStore.load(context)
-        val list = column().apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
-        val clips = ClipboardStore.getAll()
-        val phrases = KeyboardPrefs.getPhrases(context).filter { it !in clips }
-        fun entry(text: String, pinned: Boolean?, delete: () -> Unit) {
+        val tabs = row()
+        val titles = listOf("الحافظة", "الجمل المستخدمة", "مزخرفة 🔥", "حب")
+        titles.indices.reversed().forEach { i ->
+            val tab = column()
+            tab.addView(key(titles[i], bg = p.backgroundColor, height = dp(38)) {
+                clipTab = i
+                menuFor = null
+                actions.onRefresh()
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)))
+            tab.addView(View(context).apply {
+                setBackgroundColor(if (clipTab == i) p.accentColor else Color.TRANSPARENT)
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
+            tabs.addView(tab, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT,
+                if (i == 1) 1.5f else 1f))
+        }
+        root.addView(tabs)
+
+        val items = when (clipTab) {
+            0 -> ClipboardStore.getAll()
+            1 -> KeyboardPrefs.getPhrases(context)
+            2 -> KeyboardExtras.decorated
+            else -> KeyboardExtras.love
+        }
+        val list = column()
+        fun small(line: LinearLayout, label: String?, icon: Int, tint: Int, tap: () -> Unit) {
+            line.addView(key(label, icon, bg = p.backgroundColor, fg = tint, height = dp(40), tap = tap),
+                LinearLayout.LayoutParams(dp(38), dp(40)))
+        }
+        items.forEach { text ->
             val line = row()
-            line.addView(card(text, p.keyColor, p.textColor) { actions.onCommitText(text) },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            fun tool(icon: Int, tint: Int, tap: () -> Unit) {
-                line.addView(key(null, icon, bg = p.specialKeyColor, fg = tint, height = dp(44)) { tap() },
-                    LinearLayout.LayoutParams(dp(44), dp(44)).apply { setMargins(dp(3), 0, dp(3), 0) })
+            if (clipTab < 2) {
+                small(line, null, R.drawable.ic_more, p.textColor) {
+                    menuFor = if (menuFor == text) null else text
+                    actions.onRefresh()
+                }
             }
-            if (pinned != null) {
-                tool(R.drawable.ic_pin, if (pinned) p.accentColor else p.subTextColor) {
+            if (clipTab == 0) {
+                small(line, null, R.drawable.ic_pin,
+                    if (ClipboardStore.isPinned(text)) p.accentColor else p.subTextColor) {
                     ClipboardStore.togglePin(text)
                     actions.onRefresh()
                 }
             }
-            tool(R.drawable.ic_trash, p.textColor) {
-                delete()
-                actions.onRefresh()
-            }
+            line.addView(TextView(context).apply {
+                this.text = text
+                textSize = 15f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.MIDDLE
+                gravity = Gravity.CENTER
+                setTextColor(p.textColor)
+                setOnClickListener { actions.onVibrate(); actions.onCommitText(text) }
+            }, LinearLayout.LayoutParams(0, dp(42), 1f))
             list.addView(line)
+            if (menuFor == text && clipTab < 2) {
+                val menu = row()
+                menu.addView(key("حذف", bg = p.specialKeyColor, height = dp(36)) {
+                    if (clipTab == 0) ClipboardStore.remove(text)
+                    else KeyboardPrefs.setPhrases(context, KeyboardPrefs.getPhrases(context) - text)
+                    actions.onRefresh()
+                })
+                if (clipTab == 0) {
+                    menu.addView(key("حفظ كجملة", bg = p.specialKeyColor, height = dp(36)) {
+                        KeyboardPrefs.setPhrases(context, KeyboardPrefs.getPhrases(context) + text)
+                        menuFor = null
+                        actions.onRefresh()
+                    })
+                }
+                list.addView(menu)
+            }
+            list.addView(View(context).apply { setBackgroundColor(p.subTextColor); alpha = 0.3f },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
         }
-        clips.forEach { text -> entry(text, ClipboardStore.isPinned(text)) { ClipboardStore.remove(text) } }
-        phrases.forEach { text ->
-            entry(text, null) { KeyboardPrefs.setPhrases(context, KeyboardPrefs.getPhrases(context) - text) }
-        }
-        if (clips.isEmpty() && phrases.isEmpty()) {
-            list.addView(card("الحافظة فارغة. انسخ أي نص وسيظهر هنا.", p.backgroundColor, p.subTextColor) {})
+        if (items.isEmpty()) {
+            list.addView(card("لا يوجد شيء هنا بعد", p.backgroundColor, p.subTextColor) {})
         }
         root.addView(ScrollView(context).apply { addView(list) }, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            (h + dp(6)) * 3 + KeyboardPrefs.getTopBarHeightPx(context) + dp(6)))
+            (h + dp(6)) * 3 + KeyboardPrefs.getTopBarHeightPx(context) - dp(41)))
     }
 
-    // شريط الحافظة: رجوع، حذف الكل (مع تأكيد)، الضبط
+    // شريط الحافظة: حذف الكل، الضبط، القفل، إضافة، ثم الرجوع للكيبورد
     private fun clipboardBar(): LinearLayout = row().apply {
+        fun icon(res: Int, tint: Int, tap: () -> Unit) {
+            addView(key(null, res, bg = p.specialKeyColor, fg = tint, height = dp(40), tap = tap),
+                LinearLayout.LayoutParams(dp(46), dp(40)).apply { setMargins(dp(3), 0, dp(3), 0) })
+        }
         if (confirmClear) {
-            addView(key("إلغاء", weight = 1f, bg = p.specialKeyColor) {
+            addView(key("إلغاء", bg = p.specialKeyColor, height = dp(40)) {
                 confirmClear = false
                 actions.onRefresh()
             })
-            addView(key("تأكيد حذف الكل", weight = 2f, bg = Color.parseColor("#D93025"), fg = Color.WHITE) {
+            addView(key("تأكيد حذف كل المنسوخ", weight = 2f, bg = Color.parseColor("#D93025"),
+                fg = Color.WHITE, height = dp(40)) {
                 confirmClear = false
                 ClipboardStore.clear()
                 actions.onRefresh()
             })
         } else {
-            addView(key(null, R.drawable.ic_back, bg = p.specialKeyColor) {
-                actions.onSwitchMode(KeyboardMode.LETTERS)
-            })
-            addView(key(null, R.drawable.ic_trash, bg = p.specialKeyColor) {
-                confirmClear = true
+            val locked = KeyboardPrefs.flag(context, "clipLock", false)
+            icon(R.drawable.ic_trash, p.textColor) { confirmClear = true; actions.onRefresh() }
+            icon(R.drawable.ic_settings, p.textColor) { actions.onOpenAppSettings() }
+            icon(R.drawable.ic_lock, if (locked) p.accentColor else p.textColor) {
+                KeyboardPrefs.setInt(context, "clipLock", if (locked) 0 else 1)
                 actions.onRefresh()
-            })
-            addView(key(null, R.drawable.ic_settings, bg = p.specialKeyColor) { actions.onOpenAppSettings() })
+            }
+            icon(R.drawable.ic_plus, p.textColor) { actions.onAddPhrase() }
+            space(1f)
+            icon(R.drawable.ic_keyboard, p.textColor) { actions.onSwitchMode(KeyboardMode.LETTERS) }
         }
     }
 

@@ -77,7 +77,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
                     }
                 }
                 val clipText = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
-                if (ClipboardStore.add(clipText) && mode == KeyboardMode.CLIPBOARD && ::hostView.isInitialized) {
+                if (!KeyboardPrefs.flag(this, "clipLock", false) && ClipboardStore.add(clipText) && mode == KeyboardMode.CLIPBOARD && ::hostView.isInitialized) {
                     refresh()
                 }
             }
@@ -514,6 +514,18 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     }
 
     override fun onRefresh() {
+        refresh()
+    }
+
+    // زر + يحفظ السطر المكتوب ضمن الجمل المستخدمة
+    override fun onAddPhrase() {
+        val line = lineBeforeCursor().trim()
+        if (line.isEmpty() || isPassword()) {
+            voiceMessage("اكتب الجملة أولاً ثم اضغط +")
+            return
+        }
+        KeyboardPrefs.setPhrases(this, KeyboardPrefs.getPhrases(this) + line)
+        voiceMessage("تم حفظ الجملة")
         refresh()
     }
 

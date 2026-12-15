@@ -37,21 +37,19 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 internal fun MainActivity.emojiPage(body: LinearLayout) {
-    val active = KeyboardPrefs.getInt(this, "pack", 0)
-    KeyboardExtras.packs.forEachIndexed { index, (name, emojis) ->
-        val box = card(body)
-        val top = row()
-        top.addView(label(name, BODY, ink, true), weighted())
-        top.addView(pill(if (index == active) "نشط ✓" else "تنشيط",
-            if (index == active) sky else pale, if (index == active) Color.WHITE else ink) {
-            KeyboardPrefs.setInt(this, "pack", index)
-            render()
-        })
-        box.addView(top)
-        emojis.split(" ").chunked(5).forEach { chunk ->
-            val line = row()
-            chunk.forEach { line.addView(label(it, 28f).apply { gravity = Gravity.CENTER }, weighted()) }
-            box.addView(line)
-        }
+    heading(body, "نوع الإيموجي")
+    val type = card(body)
+    type.addView(label("كلاسيكي أندرويد (خط جهازك)  ✓ نشط", BODY, sky, true).apply { gravity = Gravity.CENTER })
+    type.addView(label("شكل الإيموجي يحدده خط الجهاز الذي يعرض الرسالة", SMALL, gray).apply {
+        gravity = Gravity.CENTER
+        setPadding(0, dp(6), 0, 0)
+    })
+    heading(body, "معاينة")
+    val preview = card(body)
+    (KeyboardExtras.emojiCategories.flatMap { it.second.split(" ").take(12) } +
+        KeyboardExtras.extraEmojis.split(" ")).chunked(7).forEach { chunk ->
+        val line = row()
+        chunk.forEach { line.addView(label(it, 24f).apply { gravity = Gravity.CENTER }, weighted()) }
+        preview.addView(line)
     }
 }
