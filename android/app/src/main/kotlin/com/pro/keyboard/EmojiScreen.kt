@@ -17,12 +17,13 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -37,19 +38,43 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 internal fun MainActivity.emojiPage(body: LinearLayout) {
+    val active = EmojiPacks.active(this)
     heading(body, "نوع الإيموجي")
-    val type = card(body)
-    type.addView(label("كلاسيكي أندرويد (خط جهازك)  ✓ نشط", BODY, sky, true).apply { gravity = Gravity.CENTER })
-    type.addView(label("شكل الإيموجي يحدده خط الجهاز الذي يعرض الرسالة", SMALL, gray).apply {
-        gravity = Gravity.CENTER
-        setPadding(0, dp(6), 0, 0)
-    })
+    EmojiPacks.names.forEachIndexed { index, name ->
+        val line = row().apply {
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = ripple()
+            setOnClickListener {
+                KeyboardPrefs.setInt(self, "emojiPack", index)
+                render()
+            }
+        }
+        line.addView(label(name, BODY, ink, true), weighted())
+        line.addView(label(if (index == active) "نشط ✓" else "تفعيل", SMALL, if (index == active) sky else gray, true))
+        group(body).addView(line)
+    }
     heading(body, "معاينة")
     val preview = card(body)
-    (KeyboardExtras.emojiCategories.flatMap { it.second.split(" ").take(12) } +
-        KeyboardExtras.extraEmojis.split(" ")).chunked(7).forEach { chunk ->
+    "😀 😂 🥰 😍 😎 😭 😡 👍 🙏 ❤️".split(" ").chunked(5).forEach { chunk ->
         val line = row()
-        chunk.forEach { line.addView(label(it, 24f).apply { gravity = Gravity.CENTER }, weighted()) }
+        chunk.forEach { e ->
+            val cell = FrameLayout(this)
+            val text = label(e, 30f).apply { gravity = Gravity.CENTER }
+            cell.addView(text, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+            if (active != 0) {
+                val image = ImageView(this)
+                cell.addView(image, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER))
+                EmojiPacks.load(this, e) { bitmap ->
+                    image.setImageBitmap(bitmap)
+                    text.alpha = 0f
+                }
+            }
+            line.addView(cell, LinearLayout.LayoutParams(0, dp(56), 1f))
+        }
         preview.addView(line)
     }
+    body.addView(label(
+        "رسومات Twemoji بترخيص CC-BY 4.0. تُنزَّل أول مرة وتُحفظ على جهازك، وتحتاج إنترنت. " +
+            "تغيّر شكل الإيموجي داخل الكيبورد فقط، أما الرسالة فيعرضها جهاز المستلم بخطه.",
+        SMALL, gray).apply { setPadding(dp(6), dp(4), dp(6), dp(8)) })
 }

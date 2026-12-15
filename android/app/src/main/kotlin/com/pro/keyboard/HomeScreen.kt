@@ -1,6 +1,8 @@
 package com.pro.keyboard
 
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
@@ -28,38 +30,32 @@ internal fun MainActivity.homePage(body: LinearLayout) {
     hero.addView(status)
     body.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
 
-    heading(body, "وصول سريع")
-    val tiles = listOf(
-        Triple(R.drawable.ic_palette, "الثيمات") { go(1) },
-        Triple(R.drawable.ic_emoji, "الإيموجي") { go(2) },
-        Triple(R.drawable.ic_bell, "الأصوات") { go(3, 4) },
-        Triple(R.drawable.ic_translate, "اللغات") { go(3, 1) }
-    )
-    tiles.chunked(2).forEach { pair ->
-        val line = row()
-        pair.forEach { (res, title, action) ->
-            val tile = column().apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                background = ripple()
-                setPadding(0, dp(18), 0, dp(14))
+    heading(body, "تابعنا على منصات التواصل")
+    listOf(
+        Triple("تيليجرام" to Links.TELEGRAM, "#229ED9", R.drawable.ic_telegram),
+        Triple("يوتيوب" to Links.YOUTUBE, "#FF0000", R.drawable.ic_youtube),
+        Triple("إكس (تويتر)" to Links.X, "#14171A", R.drawable.ic_x)
+    ).forEach { (info, color, res) ->
+        val line = row().apply {
+            setPadding(dp(18), 0, dp(18), 0)
+            background = box(Color.parseColor(color), 16)
+            elevation = dp(2).toFloat()
+            setOnClickListener {
+                if (info.second.isEmpty()) {
+                    toast("ضع رابط الحساب في ملف Links.kt")
+                } else {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.second)))
+                    } catch (e: Exception) {
+                        toast("تعذر فتح الرابط")
+                    }
+                }
             }
-            val holder = LinearLayout(this).apply {
-                gravity = Gravity.CENTER
-                background = box(soft, 16)
-                addView(icon(res, sky, 26))
-            }
-            tile.addView(holder, LinearLayout.LayoutParams(dp(52), dp(52)).apply { gravity = Gravity.CENTER_HORIZONTAL })
-            tile.addView(label(title, BODY, ink, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0) },
-                LinearLayout.LayoutParams(-1, -2))
-            val cardBox = column().apply {
-                background = box(Color.WHITE, 18)
-                elevation = dp(1).toFloat()
-                addView(tile)
-                setOnClickListener { action() }
-            }
-            line.addView(cardBox, weighted().apply { setMargins(dp(5), dp(5), dp(5), dp(5)) })
         }
-        body.addView(line)
+        line.addView(icon(res, Color.WHITE, 26))
+        line.addView(label(info.first, BODY, Color.WHITE, true).apply { setPadding(dp(14), 0, 0, 0) }, weighted())
+        line.addView(label("‹", TITLE, Color.WHITE))
+        body.addView(line, LinearLayout.LayoutParams(-1, dp(58)).apply { bottomMargin = dp(10) })
     }
 
     heading(body, "نصائح")

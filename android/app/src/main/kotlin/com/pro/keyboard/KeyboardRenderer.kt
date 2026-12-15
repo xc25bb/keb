@@ -361,6 +361,22 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         root.addView(bottom)
     }
 
+    // زر إيموجي: يظهر نص الخط أولاً، ثم الصورة عند توفرها إذا فُعّلت حزمة رسومات
+    private fun emojiKey(e: String, vars: List<String>?, tap: () -> Unit): FrameLayout {
+        val button = key(e, bg = p.backgroundColor, vars = vars, tap = tap)
+        if (EmojiPacks.active(context) != 0) {
+            val image = ImageView(context)
+            image.scaleType = ImageView.ScaleType.FIT_CENTER
+            image.setPadding(dp(6), dp(6), dp(6), dp(6))
+            button.addView(image, FrameLayout.LayoutParams(-1, -1))
+            EmojiPacks.load(context, e) { bitmap ->
+                image.setImageBitmap(bitmap)
+                (button.getChildAt(0) as? TextView)?.alpha = 0f
+            }
+        }
+        return button
+    }
+
     private fun emojis(root: LinearLayout) {
         val counts = context.getSharedPreferences("kb_freq", Context.MODE_PRIVATE)
         val frequent = counts.all.entries.sortedByDescending { it.value as? Int ?: 0 }.map { it.key }.take(40)
@@ -401,8 +417,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
                 override fun getView(position: Int, old: View?, parent: ViewGroup): View {
                     val line = row()
                     lines[position].forEach { e ->
-                        line.addView(key(e, bg = p.backgroundColor,
-                            vars = if (faces) null else KeyboardExtras.tones(e)) {
+                        line.addView(emojiKey(e, if (faces) null else KeyboardExtras.tones(e)) {
                             if (!faces) counts.edit().putInt(e, counts.getInt(e, 0) + 1).apply()
                             actions.onCommitText(e)
                         })
