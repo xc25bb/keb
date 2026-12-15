@@ -13,7 +13,7 @@
 
     <application
         android:allowBackup="true"
-        android:label="كيبورد الاحتراف"
+        android:label="كيبورد الذهبي"
         android:supportsRtl="true"
         android:theme="@style/Theme.Material3.DayNight.NoActionBar">
 
@@ -29,7 +29,7 @@
         <service
             android:name=".ProKeyboardService"
             android:exported="true"
-            android:label="كيبورد الاحتراف"
+            android:label="كيبورد الذهبي"
             android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter>
                 <action android:name="android.view.InputMethod" />
