@@ -36,6 +36,8 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     private lateinit var deleteController: LongPressDeleteController
     private var previewPopup: PopupWindow? = null
     private var translateOn = false
+    private var pendingClip: String? = null
+    private var dismissed = false
     private var lastSpace = 0L
     private var recognizer: SpeechRecognizer? = null
     private var translatedFrom = ""
@@ -55,6 +57,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     override fun onCreate() {
         super.onCreate()
         KeySounds.load(this)
+        ClipboardStore.load(this)
         renderer = KeyboardRenderer(this, this)
         deleteController = LongPressDeleteController(
             onSingleDelete = { onDelete() },
@@ -63,7 +66,16 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
 
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.addPrimaryClipChangedListener {
-            if (KeyboardPrefs.isClipboardEnabled(this)) {
+            val sensitive = Build.VERSION.SDK_INT >= 24 && clipboard.primaryClipDescription?.extras
+                ?.getBoolean("android.content.extra.IS_SENSITIVE") == true
+            if (KeyboardPrefs.isClipboardEnabled(this) && !sensitive) {
+                clipboard.primaryClip?.getItemAt(0)?.text?.toString()?.trim()?.let {
+                    if (it.isNotEmpty()) {
+                        pendingClip = it
+                        dismissed = false
+                        if (::hostView.isInitialized) updateBars()
+                    }
+                }
                 val clipText = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
                 if (ClipboardStore.add(clipText) && mode == KeyboardMode.CLIPBOARD && ::hostView.isInitialized) {
                     refresh()
@@ -91,6 +103,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        if (!restarting) dismissed = false
         if (!restarting) translateOn = false
         val type = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
         mode = if (type == InputType.TYPE_CLASS_NUMBER || type == InputType.TYPE_CLASS_PHONE) {
@@ -156,8 +169,8 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         if (mode == KeyboardMode.DECOR) {
             renderer.setDecor(if (isPassword()) "" else lineBeforeCursor())
         } else if (mode == KeyboardMode.LETTERS) {
-            if (isPassword()) {
-                renderer.setSuggestions(emptyList(), emptyList())
+            if (isPassword() || dismissed) {
+                renderer.setSuggestions(emptyList(), emptyList(), null)
             } else {
                 val word = currentWord()
                 val previous = previousWord()
@@ -170,7 +183,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
                 }
                 val emojis = if (KeyboardPrefs.flag(this, "emojiSuggest"))
                     Suggestions.emojis(word.ifEmpty { previous }) else emptyList()
-                renderer.setSuggestions(words, emojis)
+                renderer.setSuggestions(words, emojis, pendingClip)
             }
         }
         if (translateOn) requestTranslation()
@@ -414,6 +427,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         }
         lastSpace = if (text == " ") now else 0L
         output = matchBrackets(output)
+        if (text == " ") dismissed = false
         currentInputConnection?.commitText(output, 1)
         if (!isArabic && isShift && mode == KeyboardMode.LETTERS) {
             isShift = false
@@ -485,6 +499,23 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
 
     private fun solid(color: Int, base: Int): Int =
         androidx.core.graphics.ColorUtils.compositeColors(color, base)
+
+    override fun onPasteClip() {
+        val clip = pendingClip ?: return
+        pendingClip = null
+        currentInputConnection?.commitText(clip, 1)
+        updateBars()
+    }
+
+    override fun onDismissSuggestions() {
+        dismissed = true
+        pendingClip = null
+        updateBars()
+    }
+
+    override fun onRefresh() {
+        refresh()
+    }
 
     override fun onPickKeyboard() {
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()

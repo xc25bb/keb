@@ -71,6 +71,7 @@ internal fun MainActivity.settingsPage(body: LinearLayout) {
             }
         }
         item(R.drawable.ic_trash, "مسح الحافظة المؤقتة") {
+            ClipboardStore.load(self)
             ClipboardStore.clear()
             toast("تم المسح")
         }
@@ -79,7 +80,7 @@ internal fun MainActivity.settingsPage(body: LinearLayout) {
     group(body).apply {
         item(R.drawable.ic_enter, "مشاركة التطبيق") {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, "جرّب تطبيق الكيبورد العربي")
+                .putExtra(Intent.EXTRA_TEXT, "جرّب تطبيق كيبورد الذهبي")
             startActivity(Intent.createChooser(send, "مشاركة"))
         }
         item(R.drawable.ic_keyboard, "الإصدار",
