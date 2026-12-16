@@ -162,15 +162,6 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         }
         fun toggle(target: KeyboardMode) =
             actions.onSwitchMode(if (mode == target) KeyboardMode.LETTERS else target)
-        if (on("tb_incognito")) item(R.drawable.ic_eye, null, on("incognito", false)) {
-            KeyboardPrefs.setInt(context, "incognito", if (on("incognito", false)) 0 else 1)
-            actions.onRefresh()
-        }
-        if (on("tb_onehand")) item(R.drawable.ic_hand, null, KeyboardPrefs.getInt(context, "oneHand", 0) != 0) {
-            val next = when (KeyboardPrefs.getInt(context, "oneHand", 0)) { 0 -> 2; 2 -> 1; else -> 0 }
-            KeyboardPrefs.setInt(context, "oneHand", next)
-            actions.onRefresh()
-        }
         if (on("tb_calc")) item(R.drawable.ic_calc, null, mode == KeyboardMode.CALC) { toggle(KeyboardMode.CALC) }
         item(R.drawable.ic_settings, null, false) { actions.onOpenAppSettings() }
         if (on("tb_emoji")) item(R.drawable.ic_emoji, null, mode == KeyboardMode.EMOJI) { toggle(KeyboardMode.EMOJI) }
@@ -230,13 +221,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
             val line = row()
             val last = index == rows.lastIndex
             if (last) line.addView(key(switchLabel, weight = 1.5f, bg = p.specialKeyColor) { actions.onSwitchMode(other) })
-            val ordered = symbols.reversed().toMutableList()
-            for (i in 0 until ordered.size - 1) {
-                if (ordered[i] + ordered[i + 1] in listOf(")(", "][", "}{", "><", "»«")) {
-                    ordered[i] = ordered[i + 1].also { ordered[i + 1] = ordered[i] }
-                }
-            }
-            ordered.forEach { s ->
+            symbols.forEach { s ->
                 val shown = if (!arabic) s else when (s) { "?" -> "؟"; ";" -> "؛"; else -> s }
                 line.addView(charKey(shown))
             }
@@ -410,6 +395,8 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         val list = ListView(context).apply {
             divider = null
             isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setFriction(android.view.ViewConfiguration.getScrollFriction() * 0.6f)
             adapter = object : BaseAdapter() {
                 override fun getCount() = lines.size
                 override fun getItem(position: Int) = lines[position]
@@ -430,21 +417,22 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             (h + dp(6)) * 3 + KeyboardPrefs.getTopBarHeightPx(context) - dp(44)))
 
-        // الشريط السفلي: الأقسام (قفز داخل نفس القائمة)، ثم الحذف والرجوع
+        // الشريط السفلي: رجوع من اليسار، الأقسام بالمنتصف، وزر حذف أصغر من اليمين
         val bar = row()
+        bar.addView(key(null, R.drawable.ic_back, bg = p.specialKeyColor, height = dp(38)) {
+            actions.onSwitchMode(KeyboardMode.LETTERS)
+        }, LinearLayout.LayoutParams(dp(44), dp(38)))
         val strip = LinearLayout(context)
         jumps.forEach { (icon, index) ->
-            strip.addView(key(icon, bg = p.backgroundColor, height = dp(42)) { list.setSelection(index) },
-                LinearLayout.LayoutParams(dp(40), dp(42)))
+            strip.addView(key(icon, bg = p.backgroundColor, height = dp(38)) {
+                list.smoothScrollToPositionFromTop(index, 0, 250)
+            }, LinearLayout.LayoutParams(dp(40), dp(38)))
         }
         bar.addView(HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             addView(strip)
-        }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        bar.addView(deleteKey(1f), LinearLayout.LayoutParams(dp(46), dp(42)))
-        bar.addView(key(null, R.drawable.ic_keyboard, bg = p.specialKeyColor, height = dp(42)) {
-            actions.onSwitchMode(KeyboardMode.LETTERS)
-        }, LinearLayout.LayoutParams(dp(46), dp(42)))
+        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        bar.addView(deleteKey(1f), LinearLayout.LayoutParams(dp(40), dp(34)).apply { setMargins(dp(4), 0, dp(4), 0) })
         root.addView(bar)
     }
 

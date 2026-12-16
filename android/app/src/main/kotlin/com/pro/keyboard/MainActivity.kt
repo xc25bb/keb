@@ -70,6 +70,15 @@ class MainActivity : AppCompatActivity() {
 
     internal var cropView: CropView? = null
 
+    internal val importPack = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.data?.let {
+            val count = EmojiPacks.importZip(this, it)
+            toast(if (count > 0) "تم استيراد $count صورة" else "لم أجد صور PNG في الملف")
+            if (count > 0) KeyboardPrefs.setInt(this, "emojiPack", 2)
+            render()
+        }
+    }
+
     internal val saveBackup = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         result.data?.data?.let { toast(if (Backup.export(this, it)) "تم حفظ النسخة الاحتياطية" else "تعذر الحفظ") }
     }
@@ -233,7 +242,7 @@ class MainActivity : AppCompatActivity() {
         when (tab) {
             0 -> homePage(body)
             1 -> themesPage(body)
-            2 -> emojiPage(body)
+            2 -> Unit
             else -> when (inner) {
                 1 -> languagesPage(body)
                 4 -> soundPage(body)
@@ -243,14 +252,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
         // سحب يمين أو يسار للتنقل بين الأقسام الرئيسية
-        val view = SwipeScrollView(this) { direction ->
+        val swipe = SwipeScrollView(this) { direction ->
             val target = tab + direction
             if (target in 0..3) go(target)
         }.apply {
             addView(body)
             isVerticalScrollBarEnabled = false
         }
-        scroll = view
+        // شاشة الإيموجي قائمة طويلة بحد ذاتها
+        val view: View = if (tab == 2) emojiList() else swipe
+        scroll = if (tab == 2) null else swipe
         root.addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val nav = row().apply {
@@ -283,7 +294,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(nav)
         setContentView(root)
         WindowInsetsControllerCompat(window, root).isAppearanceLightStatusBars = true
-        view.post { view.scrollTo(0, position) }
+        view.post { scroll?.scrollTo(0, position) }
         if (slide != 0) {
             // انزلاق ناعم عند تغيير القسم
             view.alpha = 0f
