@@ -6,19 +6,20 @@ import android.net.Uri
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 
 internal fun MainActivity.homePage(body: LinearLayout) {
     val hero = column().apply {
         background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.parseColor("#1E88F5"), Color.parseColor("#0B5FC4"))).apply {
+            intArrayOf(Color.parseColor("#D4A017"), Color.parseColor("#8A6200"))).apply {
             cornerRadius = dp(22).toFloat()
         }
         setPadding(dp(20), dp(22), dp(20), dp(20))
         elevation = dp(3).toFloat()
     }
     hero.addView(label("كيبورد الذهبي", 24f, Color.WHITE, true))
-    hero.addView(label("كيبورد عربي سريع وأنيق، بالزخرفة والترجمة والحاسبة", SMALL, Color.parseColor("#D6E8FF"))
+    hero.addView(label("كيبورد عربي سريع وأنيق، بالزخرفة والترجمة والحاسبة", SMALL, Color.parseColor("#FBEFC8"))
         .apply { setPadding(0, dp(6), 0, dp(16)) })
     val status = row()
     status.addView(label("● الكيبورد مفعل", SMALL, Color.WHITE, true), weighted())
@@ -28,9 +29,17 @@ internal fun MainActivity.homePage(body: LinearLayout) {
         setOnClickListener { tryKeyboard() }
     })
     hero.addView(status)
-    body.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+    // الوميض يمر على بطاقة الترحيب، والحالة تتنفس بهدوء
+    val heroFrame = FrameLayout(this)
+    heroFrame.layoutDirection = View.LAYOUT_DIRECTION_LTR
+    hero.layoutDirection = View.LAYOUT_DIRECTION_RTL
+    heroFrame.addView(hero)
+    Motion.shimmer(heroFrame, dp(22).toFloat())
+    Motion.breathe(status.getChildAt(0))
+    body.addView(heroFrame, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
 
     heading(body, "تابعنا على منصات التواصل")
+    val socials = mutableListOf<View>()
     listOf(
         Triple("تيليجرام" to Links.TELEGRAM, "#229ED9", R.drawable.ic_telegram),
         Triple("يوتيوب" to Links.YOUTUBE, "#FF0000", R.drawable.ic_youtube),
@@ -55,8 +64,11 @@ internal fun MainActivity.homePage(body: LinearLayout) {
         line.addView(icon(res, Color.WHITE, 26))
         line.addView(label(info.first, BODY, Color.WHITE, true).apply { setPadding(dp(14), 0, 0, 0) }, weighted())
         line.addView(label("‹", TITLE, Color.WHITE))
+        Motion.touchScale(line)
+        socials.add(line)
         body.addView(line, LinearLayout.LayoutParams(-1, dp(58)).apply { bottomMargin = dp(10) })
     }
+    Motion.appear(socials)
 
     heading(body, "نصائح")
     val tips = card(body)

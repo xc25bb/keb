@@ -83,15 +83,11 @@ internal fun MainActivity.permissionsScreen() {
                 arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
         }
     }
-    val sound = KeyboardPrefs.getInt(this, "sound", 40) > 0
-    card.item(R.drawable.ic_bell, "صوت الكتابة", if (sound) "مفعل ✓" else "متوقف") {
-        KeyboardPrefs.setInt(this, "sound", if (sound) 0 else 40)
-        render()
+    card.switchRow(R.drawable.ic_bell, "صوت الكتابة", KeyboardPrefs.getInt(this, "sound", 40) > 0) {
+        KeyboardPrefs.setInt(this, "sound", if (it) 40 else 0)
     }
-    val vibrate = KeyboardPrefs.isVibrateEnabled(this)
-    card.item(R.drawable.ic_keyboard, "الاهتزاز", if (vibrate) "مفعل ✓" else "متوقف") {
-        KeyboardPrefs.setVibrateEnabled(this, !vibrate)
-        render()
+    card.switchRow(R.drawable.ic_keyboard, "الاهتزاز", KeyboardPrefs.isVibrateEnabled(this)) {
+        KeyboardPrefs.setVibrateEnabled(this, it)
     }
     card.item(R.drawable.ic_mic, "المايكروفون",
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==

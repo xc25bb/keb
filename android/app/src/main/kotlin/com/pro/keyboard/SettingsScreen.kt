@@ -51,6 +51,7 @@ internal fun MainActivity.settingsPage(body: LinearLayout) {
             KeyboardPrefs.getKeyboardSize(self)) { KeyboardPrefs.setKeyboardSize(self, it) }
         choice(R.drawable.ic_keyboard, "حجم الخط", sizes, listOf(0, 1, 2),
             KeyboardPrefs.getFontSize(self)) { KeyboardPrefs.setFontSize(self, it) }
+        toggle(R.drawable.ic_decor, "الحركات والتأثيرات", "anim")
         choice(R.drawable.ic_palette, "نعومة الأزرار", listOf("خفيفة", "ناعمة", "دائرية"),
             listOf(6, 12, 22), KeyboardPrefs.getInt(self, "radius", 12)) { KeyboardPrefs.setInt(self, "radius", it) }
     }

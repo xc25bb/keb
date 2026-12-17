@@ -47,11 +47,11 @@ class MainActivity : AppCompatActivity() {
     private var slide = 0
     internal var inner = 0
     internal val self: MainActivity get() = this
-    internal val sky = Color.parseColor("#1E88F5")
+    internal val sky = Color.parseColor("#B8860B")
     internal val ink = Color.parseColor("#0F1B2D")
     internal val gray = Color.parseColor("#7B8794")
-    internal val soft = Color.parseColor("#E3F0FD")
-    internal val pale = Color.parseColor("#F3F7FB")
+    internal val soft = Color.parseColor("#FBF1D6")
+    internal val pale = Color.parseColor("#FAF7F0")
 
     internal val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@registerForActivityResult
@@ -175,6 +175,7 @@ class MainActivity : AppCompatActivity() {
         setTextColor(color)
         background = box(fill, 24)
         stateListAnimator = null
+        Motion.touchScale(this)
         gravity = Gravity.CENTER
         textAlignment = View.TEXT_ALIGNMENT_CENTER
         includeFontPadding = false
@@ -196,7 +197,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     internal fun ripple(base: Int = Color.WHITE) = android.graphics.drawable.RippleDrawable(
-        android.content.res.ColorStateList.valueOf(Color.argb(40, 30, 136, 245)),
+        android.content.res.ColorStateList.valueOf(Color.argb(40, 184, 134, 11)),
         android.graphics.drawable.ColorDrawable(base), android.graphics.drawable.ColorDrawable(Color.WHITE))
 
     internal fun render() {
@@ -278,12 +279,14 @@ class MainActivity : AppCompatActivity() {
             val color = if (active) sky else gray
             val item = column().apply {
                 background = ripple()
+                Motion.touchScale(this)
                 setPadding(0, dp(2), 0, dp(2))
                 val chip = LinearLayout(this@MainActivity).apply {
                     gravity = Gravity.CENTER
                     background = if (active) box(soft, 16) else null
                     addView(icon(icons[i], color, 22))
                 }
+                if (active) Motion.pop(chip)
                 addView(chip, LinearLayout.LayoutParams(dp(60), dp(32)).apply { gravity = Gravity.CENTER_HORIZONTAL })
                 addView(label(title, SMALL - 1, color, active).apply { gravity = Gravity.CENTER },
                     LinearLayout.LayoutParams(-1, -2))
@@ -338,11 +341,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    internal fun LinearLayout.switchRow(res: Int, title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+        val line = row().apply { setPadding(dp(16), dp(12), dp(16), dp(12)) }
+        line.addView(icon(res, sky, 24))
+        line.addView(label(title).apply { setPadding(dp(14), 0, dp(14), 0) }, weighted())
+        line.addView(ToggleSwitch(this@MainActivity, checked, onChange))
+        addView(line)
+    }
+
     internal fun LinearLayout.toggle(res: Int, title: String, key: String, default: Boolean = true) {
-        val value = KeyboardPrefs.flag(this@MainActivity, key, default)
-        item(res, title, if (value) "مفعل ●" else "متوقف ○") {
-            KeyboardPrefs.setInt(this@MainActivity, key, if (value) 0 else 1)
-            render()
+        switchRow(res, title, KeyboardPrefs.flag(this@MainActivity, key, default)) {
+            KeyboardPrefs.setInt(this@MainActivity, key, if (it) 1 else 0)
         }
     }
 }

@@ -49,10 +49,8 @@ internal fun MainActivity.soundPage(body: LinearLayout) {
     slider(card(body), "مستوى الصوت (0 = إيقاف)", "sound", 40)
     heading(body, "الاهتزاز")
     group(body).apply {
-        val vibrate = KeyboardPrefs.isVibrateEnabled(self)
-        item(R.drawable.ic_keyboard, "الاهتزاز عند الضغط", if (vibrate) "مفعل ●" else "متوقف ○") {
-            KeyboardPrefs.setVibrateEnabled(self, !vibrate)
-            render()
+        switchRow(R.drawable.ic_keyboard, "الاهتزاز عند الضغط", KeyboardPrefs.isVibrateEnabled(self)) {
+            KeyboardPrefs.setVibrateEnabled(self, it)
         }
     }
     slider(card(body), "قوة الاهتزاز", "vibeStrength", 50)

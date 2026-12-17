@@ -202,7 +202,8 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
             if (!arabic && last) {
                 line.addView(key(null, if (shift) R.drawable.ic_caps else R.drawable.ic_shift, weight = 1.5f,
                     bg = if (shift) p.accentColor else p.specialKeyColor,
-                    fg = if (shift) Color.WHITE else p.textColor) { actions.onToggleShift() })
+                    fg = if (shift) Color.WHITE else p.textColor) { actions.onToggleShift() }
+                    .also { if (shift) Motion.pulse(it.getChildAt(0), 1.18f) })
             }
             specs.forEach { spec ->
                 val label = if (!arabic && shift) spec.main.uppercase() else spec.main
@@ -654,7 +655,8 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
             addView(key(".", hint = "!", preview = true, vars = KeyboardExtras.variants(".")) { actions.onCommitText(".") })
         }
         val enterIcon = if (actions.isSearchField()) R.drawable.ic_search else R.drawable.ic_enter
-        addView(key(null, enterIcon, weight = 1.6f, bg = p.accentColor, fg = Color.WHITE) { actions.onEnter() })
+        addView(key(null, enterIcon, weight = 1.6f, bg = p.accentColor, fg = Color.WHITE) { actions.onEnter() }
+            .also { Motion.shimmer(it, dp(KeyboardPrefs.getInt(context, "radius", 12)).toFloat()) })
     }
 
     private fun charKey(c: String) = key(c, preview = true, vars = KeyboardExtras.variants(c)) { actions.onCommitText(c) }
@@ -668,6 +670,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         val style = KeyboardPrefs.getInt(context, "style", 0)
         val view = key(if (arabic && style > 0) "‹  زخرفة $style  ›" else null, R.drawable.ic_mic,
             weight = 4.2f, fg = p.accentColor, hint = if (arabic) "ع" else "En") {}
+        if (!(arabic && style > 0)) Motion.breathe(view.getChildAt(0))
         var startX = 0f
         var held = false
         val hold = Runnable {
@@ -748,8 +751,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
 
     private fun press(view: View, down: Boolean) {
         view.isPressed = down
-        val scale = if (down) 0.93f else 1f
-        view.animate().scaleX(scale).scaleY(scale).setDuration(60).start()
+        Motion.spring(view, down)
     }
 
     private fun key(
