@@ -110,15 +110,25 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (cropView == null && inner == 0) finish() else {
-                    cropView = null
-                    inner = 0
-                    render()
+                when {
+                    cropView != null -> { cropView = null; render() }
+                    inner != 0 -> { inner = 0; render() }
+                    tab != 0 -> go(0)
+                    else -> confirmExit()
                 }
             }
         })
         render()
         askMic(intent)
+    }
+
+    private fun confirmExit() {
+        AlertDialog.Builder(this)
+            .setTitle("الخروج من التطبيق")
+            .setMessage("هل تريد الخروج من كيبورد الذهبي؟")
+            .setPositiveButton("خروج") { _, _ -> finish() }
+            .setNegativeButton("البقاء", null)
+            .show()
     }
 
     override fun onNewIntent(intent: Intent) {

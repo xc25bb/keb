@@ -36,6 +36,14 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
+// شعار التطبيق
+internal fun MainActivity.logo(size: Int): ImageView {
+    val view = ImageView(this)
+    view.setImageResource(R.drawable.logo)
+    view.layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
+    return view
+}
+
 // عنوان قسم
 internal fun MainActivity.heading(body: LinearLayout, text: String) {
     body.addView(label(text, BODY, ink, true).apply { setPadding(dp(4), dp(6), dp(4), dp(10)) })

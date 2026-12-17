@@ -18,7 +18,10 @@ internal fun MainActivity.homePage(body: LinearLayout) {
         setPadding(dp(20), dp(22), dp(20), dp(20))
         elevation = dp(3).toFloat()
     }
-    hero.addView(label("كيبورد الذهبي", 24f, Color.WHITE, true))
+    val brand = row()
+    brand.addView(logo(56))
+    brand.addView(label("كيبورد الذهبي", 24f, Color.WHITE, true).apply { setPadding(dp(12), 0, 0, 0) })
+    hero.addView(brand)
     hero.addView(label("كيبورد عربي سريع وأنيق، بالزخرفة والترجمة والحاسبة", SMALL, Color.parseColor("#FBEFC8"))
         .apply { setPadding(0, dp(6), 0, dp(16)) })
     val status = row()

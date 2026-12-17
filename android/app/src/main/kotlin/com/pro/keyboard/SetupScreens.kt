@@ -51,7 +51,7 @@ internal fun MainActivity.screen(content: LinearLayout) {
 internal fun MainActivity.page(title: String, subtitle: String) = column().apply {
     gravity = Gravity.CENTER
     setPadding(dp(24), dp(24), dp(24), dp(24))
-    addView(icon(R.drawable.ic_keyboard, sky, 88))
+    addView(logo(104))
     addView(label(title, TITLE, ink, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(8)) })
     addView(label(subtitle, BODY, gray).apply { gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(24)) })
 }
