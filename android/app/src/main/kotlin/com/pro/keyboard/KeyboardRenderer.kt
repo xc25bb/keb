@@ -350,7 +350,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
     // زر إيموجي: يظهر نص الخط أولاً، ثم الصورة عند توفرها إذا فُعّلت حزمة رسومات
     private fun emojiKey(e: String, vars: List<String>?, tap: () -> Unit): FrameLayout {
         val button = key(e, bg = p.backgroundColor, vars = vars, tap = tap)
-        if (EmojiPacks.active(context) != 0) {
+        if (EmojiPacks.activeName(context) != null) {
             val image = ImageView(context)
             image.scaleType = ImageView.ScaleType.FIT_CENTER
             image.setPadding(dp(6), dp(6), dp(6), dp(6))

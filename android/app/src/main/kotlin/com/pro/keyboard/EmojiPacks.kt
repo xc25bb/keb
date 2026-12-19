@@ -3,23 +3,46 @@ package com.pro.keyboard
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import android.util.LruCache
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import kotlin.concurrent.thread
+import java.util.concurrent.Executors
 
-// رسومات إيموجي مفتوحة المصدر (Twemoji، ترخيص CC-BY 4.0). تُنزَّل عند أول استعمال وتُحفظ على الجهاز
+// حزم إيموجي يضيفها المستخدم من ملف ZIP فيه صور PNG سميت برمز الإيموجي (1f600.png).
+// تظهر داخل الكيبورد فقط، والنص المرسَل يبقى إيموجي عادي
 object EmojiPacks {
-    val names = listOf("إيموجي أندرويد (خط الجهاز)", "رسومات Twemoji المفتوحة", "حزمتي الخاصة (ملف ZIP)")
-    private const val BASE = "https://cdn.jsdelivr.net/gh/jdecked/twemoji@latest/assets/72x72/"
     private val main = Handler(Looper.getMainLooper())
-    private val memory = LruCache<String, Bitmap>(400)
-    private val failed = HashSet<String>()
+    private val worker = Executors.newSingleThreadExecutor()
+    private val memory = LruCache<String, Bitmap>(300)
+    private const val MAX_FILES = 5000
+    private const val MAX_BYTES = 400_000
 
-    fun active(context: Context): Int = KeyboardPrefs.getInt(context, "emojiPack", 0)
+    private fun prefs(context: Context) = context.getSharedPreferences(KeyboardPrefs.PREFS_NAME, Context.MODE_PRIVATE)
+    private fun root(context: Context) = File(context.filesDir, "emoji_packs")
+
+    fun list(context: Context): List<String> =
+        root(context).listFiles()?.filter { it.isDirectory }?.map { it.name }?.sorted() ?: emptyList()
+
+    fun activeName(context: Context): String? =
+        prefs(context).getString("emojiPackName", null)?.takeIf { File(root(context), it).isDirectory }
+
+    fun setActive(context: Context, name: String?) {
+        val editor = prefs(context).edit()
+        if (name == null) editor.remove("emojiPackName") else editor.putString("emojiPackName", name)
+        editor.apply()
+        memory.evictAll()
+    }
+
+    fun count(context: Context, name: String): Int = File(root(context), name).listFiles()?.size ?: 0
+
+    fun delete(context: Context, name: String) {
+        if (activeName(context) == name) setActive(context, null)
+        File(root(context), name).deleteRecursively()
+        memory.evictAll()
+    }
 
     // اسم الملف: الرموز بالست عشري مفصولة بشرطة، ونحذف FE0F إن لم يكن هناك ZWJ
     private fun fileName(emoji: String): String {
@@ -34,71 +57,75 @@ object EmojiPacks {
         return points.filter { joined || it != 0xFE0F }.joinToString("-") { it.toString(16) }
     }
 
-    fun customCount(context: Context): Int =
-        File(context.filesDir, "custom_emoji").listFiles()?.size ?: 0
+    private fun normalize(raw: String): String {
+        val name = raw.lowercase().removeSuffix(".png").removePrefix("emoji_u").replace('_', '-')
+        val parts = name.split("-")
+        return if (parts.contains("200d")) name else parts.filter { it != "fe0f" }.joinToString("-")
+    }
 
-    // يستورد صور PNG من ملف ZIP؛ اسم كل صورة رمز الإيموجي مثل 1f600.png أو emoji_u1f600.png
-    fun importZip(context: Context, uri: android.net.Uri): Int {
+    private fun displayName(context: Context, uri: Uri): String {
+        var name: String? = null
+        context.contentResolver.query(uri, null, null, null, null)?.use {
+            if (it.moveToFirst()) {
+                val index = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) name = it.getString(index)
+            }
+        }
+        val clean = (name ?: "pack").removeSuffix(".zip").replace(Regex("[^\\p{L}\\p{N}_-]"), "_").take(30)
+        return if (clean.isEmpty()) "pack" else clean
+    }
+
+    // يستورد الحزمة ويرجع اسمها وعدد الصور
+    fun importZip(context: Context, uri: Uri): Pair<String, Int> {
+        val name = displayName(context, uri)
         var count = 0
         try {
-            val dir = File(context.filesDir, "custom_emoji").apply { mkdirs() }
+            val dir = File(root(context), name).apply { deleteRecursively(); mkdirs() }
             context.contentResolver.openInputStream(uri)?.use { raw ->
                 java.util.zip.ZipInputStream(raw).use { zip ->
                     var entry = zip.nextEntry
-                    while (entry != null) {
-                        val base = entry.name.substringAfterLast('/').lowercase()
-                        if (!entry.isDirectory && base.endsWith(".png")) {
-                            val name = base.removeSuffix(".png").removePrefix("emoji_u").replace('_', '-')
-                            File(dir, "$name.png").outputStream().use { zip.copyTo(it) }
-                            count++
+                    while (entry != null && count < MAX_FILES) {
+                        val base = entry.name.substringAfterLast('/')
+                        if (!entry.isDirectory && base.lowercase().endsWith(".png")) {
+                            val target = File(dir, normalize(base) + ".png")
+                            var size = 0
+                            target.outputStream().use { out ->
+                                val buffer = ByteArray(8192)
+                                while (true) {
+                                    val read = zip.read(buffer)
+                                    if (read < 0) break
+                                    size += read
+                                    if (size <= MAX_BYTES) out.write(buffer, 0, read)
+                                }
+                            }
+                            if (size > MAX_BYTES) target.delete() else count++
                         }
                         entry = zip.nextEntry
                     }
                 }
             }
-            memory.evictAll()
         } catch (e: Exception) {
-            return count
+            // نكتفي بما تم استيراده
         }
-        return count
+        if (count == 0) File(root(context), name).deleteRecursively() else setActive(context, name)
+        return name to count
     }
 
     fun load(context: Context, emoji: String, done: (Bitmap) -> Unit) {
+        val pack = activeName(context) ?: return
         val name = fileName(emoji)
-        val custom = active(context) == 2
-        val key = (if (custom) "c-" else "t-") + name
-        if (custom) {
-            // الحزمة الخاصة تُقرأ من الجهاز فقط ولا تُنزَّل
-            memory.get(key)?.let { done(it); return }
-            val local = File(context.filesDir, "custom_emoji/$name.png")
-            if (local.exists()) BitmapFactory.decodeFile(local.path)?.let { memory.put(key, it); done(it) }
-            return
-        }
+        val key = "$pack/$name"
         memory.get(key)?.let { done(it); return }
-        if (name in failed) return
-        thread {
-            val dir = File(context.cacheDir, "twemoji").apply { mkdirs() }
-            val file = File(dir, "$name.png")
-            var bitmap: Bitmap? = if (file.exists()) BitmapFactory.decodeFile(file.path) else null
-            if (bitmap == null) {
-                try {
-                    val connection = URL("$BASE$name.png").openConnection() as HttpURLConnection
-                    connection.connectTimeout = 5000
-                    connection.readTimeout = 5000
-                    if (connection.responseCode == 200) {
-                        file.outputStream().use { out -> connection.inputStream.use { it.copyTo(out) } }
-                        bitmap = BitmapFactory.decodeFile(file.path)
-                    }
-                    connection.disconnect()
-                } catch (e: Exception) {
-                    bitmap = null
+        worker.execute {
+            val file = File(File(root(context), pack), "$name.png")
+            if (file.exists()) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.path, bounds)
+                val options = BitmapFactory.Options().apply { inSampleSize = maxOf(1, bounds.outWidth / 96) }
+                BitmapFactory.decodeFile(file.path, options)?.let { bitmap ->
+                    memory.put(key, bitmap)
+                    main.post { done(bitmap) }
                 }
-            }
-            if (bitmap == null) {
-                synchronized(failed) { failed.add(name) }
-            } else {
-                memory.put(key, bitmap)
-                main.post { done(bitmap) }
             }
         }
     }

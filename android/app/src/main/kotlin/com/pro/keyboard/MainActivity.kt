@@ -72,9 +72,8 @@ class MainActivity : AppCompatActivity() {
 
     internal val importPack = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         result.data?.data?.let {
-            val count = EmojiPacks.importZip(this, it)
-            toast(if (count > 0) "تم استيراد $count صورة" else "لم أجد صور PNG في الملف")
-            if (count > 0) KeyboardPrefs.setInt(this, "emojiPack", 2)
+            val (name, count) = EmojiPacks.importZip(this, it)
+            toast(if (count > 0) "تمت إضافة الحزمة $name ($count صورة)" else "لم أجد صور PNG في الملف")
             render()
         }
     }
@@ -253,7 +252,7 @@ class MainActivity : AppCompatActivity() {
         when (tab) {
             0 -> homePage(body)
             1 -> themesPage(body)
-            2 -> Unit
+            2 -> emojiPage(body)
             else -> when (inner) {
                 1 -> languagesPage(body)
                 4 -> soundPage(body)
@@ -271,8 +270,8 @@ class MainActivity : AppCompatActivity() {
             isVerticalScrollBarEnabled = false
         }
         // شاشة الإيموجي قائمة طويلة بحد ذاتها
-        val view: View = if (tab == 2) emojiList() else swipe
-        scroll = if (tab == 2) null else swipe
+        val view: View = swipe
+        scroll = swipe
         root.addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val nav = row().apply {
