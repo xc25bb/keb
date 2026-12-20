@@ -72,8 +72,7 @@ class MainActivity : AppCompatActivity() {
 
     internal val importPack = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         result.data?.data?.let {
-            val (name, count) = EmojiPacks.importZip(this, it)
-            toast(if (count > 0) "تمت إضافة الحزمة $name ($count صورة)" else "لم أجد صور PNG في الملف")
+            toast(EmojiFont.import(this, it).second)
             render()
         }
     }

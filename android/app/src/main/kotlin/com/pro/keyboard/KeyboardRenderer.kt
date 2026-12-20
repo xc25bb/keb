@@ -347,20 +347,16 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         root.addView(bottom)
     }
 
-    // زر إيموجي: يظهر نص الخط أولاً، ثم الصورة عند توفرها إذا فُعّلت حزمة رسومات
+    // زر إيموجي: يستعمل خط الإيموجي المضاف إن وُجد
     private fun emojiKey(e: String, vars: List<String>?, tap: () -> Unit): FrameLayout {
         val button = key(e, bg = p.backgroundColor, vars = vars, tap = tap)
-        if (EmojiPacks.activeName(context) != null) {
-            val image = ImageView(context)
-            image.scaleType = ImageView.ScaleType.FIT_CENTER
-            image.setPadding(dp(6), dp(6), dp(6), dp(6))
-            button.addView(image, FrameLayout.LayoutParams(-1, -1))
-            EmojiPacks.load(context, e) { bitmap ->
-                image.setImageBitmap(bitmap)
-                (button.getChildAt(0) as? TextView)?.alpha = 0f
-            }
-        }
+        emojiFont(button)
         return button
+    }
+
+    private fun emojiFont(button: View) {
+        val font = EmojiFont.typeface(context) ?: return
+        ((button as? FrameLayout)?.getChildAt(0) as? TextView)?.typeface = font
     }
 
     private fun emojis(root: LinearLayout) {
@@ -427,7 +423,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         jumps.forEach { (icon, index) ->
             strip.addView(key(icon, bg = p.backgroundColor, height = dp(38)) {
                 list.smoothScrollToPositionFromTop(index, 0, 250)
-            }, LinearLayout.LayoutParams(dp(40), dp(38)))
+            }.also { emojiFont(it) }, LinearLayout.LayoutParams(dp(40), dp(38)))
         }
         bar.addView(HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
@@ -489,7 +485,9 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
             setOnClickListener { actions.onVibrate(); tap() }
         }
         val chips = words.mapIndexed { i, w -> chip(w, i == 0) { actions.onPickSuggestion(w) } }.toMutableList()
-        chips.addAll(minOf(1, chips.size), emojis.map { e -> chip(e, false) { actions.onPickEmoji(e) } })
+        chips.addAll(minOf(1, chips.size), emojis.map { e ->
+            chip(e, false) { actions.onPickEmoji(e) }.also { c -> EmojiFont.typeface(context)?.let { c.typeface = it } }
+        })
         if (clip != null) {
             chips.add(0, chip("📋 " + clip.replace('\n', ' ').take(24), true) { actions.onPasteClip() })
         }
