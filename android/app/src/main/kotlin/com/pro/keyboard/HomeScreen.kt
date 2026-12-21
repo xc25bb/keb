@@ -41,6 +41,22 @@ internal fun MainActivity.homePage(body: LinearLayout) {
     Motion.breathe(status.getChildAt(0))
     body.addView(heroFrame, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
 
+    heading(body, "إعدادات سريعة")
+    group(body).apply {
+        switchRow(R.drawable.ic_bell, "صوت الكتابة", KeyboardPrefs.getInt(self, "sound", 40) > 0) {
+            KeyboardPrefs.setInt(self, "sound", if (it) 40 else 0)
+        }
+        switchRow(R.drawable.ic_keyboard, "الاهتزاز", KeyboardPrefs.isVibrateEnabled(self)) {
+            KeyboardPrefs.setVibrateEnabled(self, it)
+        }
+        toggle(R.drawable.ic_decor, "الحركات والتأثيرات", "anim")
+    }
+    heading(body, "الثيم الحالي")
+    val themeBox = card(body)
+    themeBox.addView(themeCard(KeyboardPrefs.getPalette(this)))
+    themeBox.addView(pill("تغيير الثيم", sky, Color.WHITE) { go(1) },
+        LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
+
     heading(body, "تابعنا على منصات التواصل")
     val socials = mutableListOf<View>()
     listOf(

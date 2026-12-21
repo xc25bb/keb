@@ -578,12 +578,15 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         KeySounds.play(this)
         if (!KeyboardPrefs.isVibrateEnabled(this)) return
         val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        val strength = KeyboardPrefs.getInt(this, "vibeStrength", 50).coerceIn(0, 100)
+        if (strength == 0) return
+        // مدة قصيرة تزيد قليلاً مع القوة حتى لا يتحول الاهتزاز إلى طنين
+        val duration = 8L + strength * 18L / 100
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            vibrator.vibrate(VibrationEffect.createOneShot(18,
-                (KeyboardPrefs.getInt(this, "vibeStrength", 50) * 254 / 100 + 1)))
+            vibrator.vibrate(VibrationEffect.createOneShot(duration, (strength * 254 / 100 + 1).coerceAtMost(255)))
         } else {
             @Suppress("DEPRECATION")
-            vibrator.vibrate(18)
+            vibrator.vibrate(duration)
         }
     }
 

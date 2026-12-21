@@ -77,7 +77,7 @@ object Motion {
         if (down) {
             view.animate().scaleX(0.92f).scaleY(0.92f).setDuration(70).setInterpolator(null).start()
         } else {
-            view.animate().scaleX(1f).scaleY(1f).setDuration(280).setInterpolator(OvershootInterpolator(3.5f)).start()
+            view.animate().scaleX(1f).scaleY(1f).setDuration(190).setInterpolator(OvershootInterpolator(1.4f)).start()
         }
     }
 

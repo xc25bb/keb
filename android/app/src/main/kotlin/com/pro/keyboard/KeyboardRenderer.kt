@@ -78,6 +78,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
     private var expression = ""
     private var lastSent = ""
     private var confirmClear = false
+    private var lastSuggestionKey = "||null"
     private var clipTab = 0
     private var menuFor: String? = null
     private var faces = false
@@ -112,7 +113,8 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
             translation = card("اكتب ليتم الترجمة", p.keyColor, p.textColor) { actions.onApplyTranslation() }
             root.addView(translation)
         }
-        top = FrameLayout(context)
+        lastSuggestionKey = "||null"
+        top = FrameLayout(context).apply { minimumHeight = KeyboardPrefs.getTopBarHeightPx(context) + dp(6) }
         top.addView(topBar(mode))
         if (mode != KeyboardMode.CALC && mode != KeyboardMode.CLIPBOARD && mode != KeyboardMode.EMOJI) root.addView(top)
         when (mode) {
@@ -349,7 +351,9 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
 
     // زر إيموجي: يستعمل خط الإيموجي المضاف إن وُجد
     private fun emojiKey(e: String, vars: List<String>?, tap: () -> Unit): FrameLayout {
-        val button = key(e, bg = p.backgroundColor, vars = vars, tap = tap)
+        val button = key(e, bg = p.backgroundColor, height = h + dp(6), vars = vars, soft = true, tap = tap)
+        // كل الإيموجي بحجم واحد كبير، حتى المركبة منها
+        (button.getChildAt(0) as? TextView)?.textSize = 32f
         emojiFont(button)
         return button
     }
@@ -362,23 +366,23 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
     private fun emojis(root: LinearLayout) {
         val counts = context.getSharedPreferences("kb_freq", Context.MODE_PRIVATE)
         val frequent = counts.all.entries.sortedByDescending { it.value as? Int ?: 0 }.map { it.key }.take(40)
-        val categories = KeyboardExtras.emojiCategories + KeyboardExtras.moreEmojis +
-            listOf("✨" to KeyboardExtras.extraEmojis)
+        val categories = EmojiData.categories
 
         val lines = mutableListOf<List<String>>()
         val jumps = mutableListOf<Pair<String, Int>>()
-        fun section(icon: String, items: List<String>) {
+        fun section(icon: String, title: String, items: List<String>) {
             if (items.isEmpty()) return
             jumps.add(icon to lines.size)
-            lines.addAll(items.chunked(if (faces) 2 else 8))
+            lines.add(listOf("\u0001$title (${items.size})"))
+            lines.addAll(items.chunked(if (faces) 2 else 7))
         }
         if (faces) {
-            section("☺", KeyboardExtras.kaomoji)
+            section("☺", "وجوه نصية", KeyboardExtras.kaomoji)
         } else {
-            section("🕘", frequent)
-            categories.forEach { (icon, all) -> section(icon, all.split(" ")) }
+            section("🕘", "الأكثر استخداماً", frequent)
+            categories.forEach { (icon, title, items) -> section(icon, title, items) }
         }
-        val columns = if (faces) 2 else 8
+        val columns = if (faces) 2 else 7
 
         val tabs = row()
         listOf(false to "😀", true to "(✪‿✪)").forEach { (value, title) ->
@@ -400,6 +404,17 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
                 override fun getItemId(position: Int) = position.toLong()
                 override fun getView(position: Int, old: View?, parent: ViewGroup): View {
                     val line = row()
+                    val first = lines[position][0]
+                    if (first.startsWith("\u0001")) {
+                        line.addView(TextView(context).apply {
+                            text = first.drop(1)
+                            textSize = 13f
+                            gravity = Gravity.RIGHT
+                            setTextColor(p.subTextColor)
+                            setPadding(dp(8), dp(8), dp(8), dp(2))
+                        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                        return line
+                    }
                     lines[position].forEach { e ->
                         line.addView(emojiKey(e, if (faces) null else KeyboardExtras.tones(e)) {
                             if (!faces) counts.edit().putInt(e, counts.getInt(e, 0) + 1).apply()
@@ -460,6 +475,9 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
 
     fun setSuggestions(words: List<String>, emojis: List<String>, clip: String?) {
         if (!::top.isInitialized) return
+        val signature = words.joinToString(",") + "|" + emojis.joinToString(",") + "|" + clip
+        if (signature == lastSuggestionKey) return
+        lastSuggestionKey = signature
         top.removeAllViews()
         if (words.isEmpty() && emojis.isEmpty() && clip == null) {
             top.addView(topBar(currentMode))
@@ -762,6 +780,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         hint: String? = null,
         preview: Boolean = false,
         vars: List<String>? = null,
+        soft: Boolean = false,
         onHold: (() -> Unit)? = null,
         tap: () -> Unit
     ): FrameLayout {
@@ -815,7 +834,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
                     downX = e.x
                     downY = e.y
                     press(v, true)
-                    actions.onVibrate()
+                    if (!soft) actions.onVibrate()
                     if (preview && label != null) actions.onShowPreview(v, label)
                     if (vars != null || onHold != null) handler.postDelayed(holdTask, 250L)
                 }
@@ -829,7 +848,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
                     val picked = if (held && vars != null) actions.onPickVariant() else null
                     actions.onHidePreview()
                     if (e.actionMasked == MotionEvent.ACTION_UP) {
-                        if (!held) tap() else if (picked != null) actions.onCommitText(picked)
+                        if (!held) { if (soft) actions.onVibrate(); tap() } else if (picked != null) actions.onCommitText(picked)
                     }
                 }
             }

@@ -38,11 +38,25 @@ import androidx.core.view.WindowInsetsControllerCompat
 
 internal fun MainActivity.settingsPage(body: LinearLayout) {
     val sizes = listOf("صغير", "متوسط", "كبير")
+    val about = row().apply {
+        background = box(Color.WHITE, 18)
+        elevation = dp(1).toFloat()
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+    }
+    about.addView(logo(48))
+    val names = column().apply { setPadding(dp(14), 0, 0, 0) }
+    names.addView(label("كيبورد الذهبي", BODY, ink, true))
+    names.addView(label("الإصدار " + (packageManager.getPackageInfo(packageName, 0).versionName ?: ""), SMALL, gray))
+    about.addView(names, weighted())
+    body.addView(about, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+
     heading(body, "لوحة المفاتيح")
     group(body).apply {
-        item(R.drawable.ic_translate, "اللغات ولوحة المفاتيح") { open(1) }
-        item(R.drawable.ic_bell, "الأصوات والاهتزاز") { open(4) }
-        item(R.drawable.ic_check, "مساعد الكتابة") { open(2) }
+        item(R.drawable.ic_translate, "اللغات ولوحة المفاتيح",
+            if (KeyboardPrefs.flag(self, "arabic11", false)) "11 حرف" else "10 أحرف") { open(1) }
+        item(R.drawable.ic_bell, "الأصوات والاهتزاز", "${KeyboardPrefs.getInt(self, "sound", 40)}%") { open(4) }
+        item(R.drawable.ic_check, "مساعد الكتابة",
+            if (KeyboardPrefs.flag(self, "suggest")) "مفعل" else "متوقف") { open(2) }
         item(R.drawable.ic_keyboard, "الشريط العلوي") { open(3) }
     }
     heading(body, "المظهر")
@@ -73,6 +87,15 @@ internal fun MainActivity.settingsPage(body: LinearLayout) {
                 list.forEach { editor.putInt(it, 5) }
                 editor.apply()
             }
+        }
+        item(R.drawable.ic_back, "إعادة ضبط الإعدادات") {
+            AlertDialog.Builder(self).setTitle("إعادة الضبط")
+                .setMessage("ستعود كل الإعدادات للوضع الافتراضي. الجمل والقاموس لن تُحذف.")
+                .setPositiveButton("إعادة ضبط") { _, _ ->
+                    getSharedPreferences(KeyboardPrefs.PREFS_NAME, Context.MODE_PRIVATE).edit()
+                        .clear().putInt("onboarded", 1).apply()
+                    render()
+                }.setNegativeButton("إلغاء", null).show()
         }
         item(R.drawable.ic_trash, "مسح الحافظة المؤقتة") {
             ClipboardStore.load(self)
