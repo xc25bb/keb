@@ -5,4 +5,7 @@ object Links {
     const val TELEGRAM = ""
     const val YOUTUBE = ""
     const val X = ""
+
+    // رابط تنزيل التطبيق الذي يُرسل عند الضغط على زر المشاركة بالشريط العلوي
+    const val APP_LINK = ""
 }

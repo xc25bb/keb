@@ -49,10 +49,15 @@ object KeyboardPrefs {
 
     private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
 
-    fun getKeyTextSizeSp(context: Context): Float = when (getFontSize(context)) {
-        0 -> 15f
-        2 -> 20f
-        else -> 17.5f
+    // حجم الحرف: شريط من 0 إلى 100، وإن لم يضبطه المستخدم نستعمل الأحجام القديمة
+    fun getKeyTextSizeSp(context: Context): Float {
+        val scale = getInt(context, "letterScale", -1)
+        if (scale >= 0) return 12f + scale * 0.2f
+        return when (getFontSize(context)) {
+            0 -> 15f
+            2 -> 20f
+            else -> 17.5f
+        }
     }
 
     fun getSubTextSizeSp(context: Context): Float = when (getFontSize(context)) {

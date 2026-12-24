@@ -63,12 +63,36 @@ internal fun MainActivity.settingsPage(body: LinearLayout) {
     group(body).apply {
         choice(R.drawable.ic_size, "حجم الكيبورد", sizes, listOf(0, 1, 2),
             KeyboardPrefs.getKeyboardSize(self)) { KeyboardPrefs.setKeyboardSize(self, it) }
-        choice(R.drawable.ic_keyboard, "حجم الخط", sizes, listOf(0, 1, 2),
-            KeyboardPrefs.getFontSize(self)) { KeyboardPrefs.setFontSize(self, it) }
         toggle(R.drawable.ic_decor, "الحركات والتأثيرات", "anim")
         choice(R.drawable.ic_palette, "نعومة الأزرار", listOf("خفيفة", "ناعمة", "دائرية"),
             listOf(6, 12, 22), KeyboardPrefs.getInt(self, "radius", 12)) { KeyboardPrefs.setInt(self, "radius", it) }
     }
+    heading(body, "حجم الحرف")
+    val sizeCard = card(body)
+    val saved = KeyboardPrefs.getInt(self, "letterScale", -1)
+    val start = if (saved >= 0) saved else ((KeyboardPrefs.getKeyTextSizeSp(self) - 12f) / 0.2f).toInt().coerceIn(0, 100)
+    val sample = label("ض ص ق ف غ ع", 12f + start * 0.2f + 3f, ink, true)
+    sample.gravity = Gravity.CENTER
+    sample.setPadding(0, dp(10), 0, dp(4))
+    sizeCard.addView(sample)
+    val caption = label("حجم الحرف: $start%", SMALL, gray)
+    caption.gravity = Gravity.CENTER
+    sizeCard.addView(caption)
+    val bar = SeekBar(self)
+    bar.max = 100
+    bar.progress = start
+    bar.setPadding(dp(16), dp(10), dp(16), dp(14))
+    bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+            sample.textSize = 12f + value * 0.2f + 3f
+            caption.text = "حجم الحرف: $value%"
+            KeyboardPrefs.setInt(self, "letterScale", value)
+        }
+        override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+        override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+    })
+    sizeCard.addView(bar)
+
     heading(body, "بياناتي")
     group(body).apply {
         item(R.drawable.ic_clipboard, "الجمل المستخدمة") {
@@ -117,7 +141,8 @@ internal fun MainActivity.settingsPage(body: LinearLayout) {
     group(body).apply {
         item(R.drawable.ic_enter, "مشاركة التطبيق") {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, "جرّب تطبيق كيبورد الذهبي")
+                .putExtra(Intent.EXTRA_TEXT, "جرّب تطبيق كيبورد الذهبي" +
+                    (if (Links.APP_LINK.isEmpty()) "" else "\n" + Links.APP_LINK))
             startActivity(Intent.createChooser(send, "مشاركة"))
         }
         item(R.drawable.ic_keyboard, "الإصدار",

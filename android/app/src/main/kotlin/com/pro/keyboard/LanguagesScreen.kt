@@ -55,7 +55,7 @@ internal fun MainActivity.languagesPage(body: LinearLayout) {
     heading(body, "الأرقام والرموز")
     group(body).apply {
         toggle(R.drawable.ic_size, "صف الأرقام العلوي", "numRow", false)
-        val arabicDigits = KeyboardPrefs.flag(self, "arDigits")
+        val arabicDigits = KeyboardPrefs.flag(self, "arDigits", false)
         choice(R.drawable.ic_keyboard, "شكل الأرقام", listOf("١٢٣", "123"), listOf(1, 0),
             if (arabicDigits) 1 else 0) { KeyboardPrefs.setInt(self, "arDigits", it) }
         toggle(R.drawable.ic_check, "رموز صغيرة على الأحرف", "hints")

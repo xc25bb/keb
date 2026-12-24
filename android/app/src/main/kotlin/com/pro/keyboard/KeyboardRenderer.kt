@@ -57,6 +57,7 @@ interface KeyboardActions {
     fun onPickEmoji(emoji: String)
     fun onToggleTranslate()
     fun onVoice()
+    fun onShareApp()
     fun onPasteClip()
     fun onDismissSuggestions()
     fun onRefresh()
@@ -75,6 +76,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
     private var cachedAt = -1L
     private var cachedImage: Bitmap? = null
     private var emojiTab = 1
+    private val backTint = Color.parseColor("#1976D2")
     private var expression = ""
     private var lastSent = ""
     private var confirmClear = false
@@ -152,7 +154,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
     }
 
     private fun digit(n: Int): String =
-        if (KeyboardPrefs.flag(context, "arDigits")) "٠١٢٣٤٥٦٧٨٩"[n].toString() else n.toString()
+        if (KeyboardPrefs.flag(context, "arDigits", false)) "٠١٢٣٤٥٦٧٨٩"[n].toString() else n.toString()
 
     private fun on(key: String, default: Boolean = true) = KeyboardPrefs.flag(context, key, default)
 
@@ -165,6 +167,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         fun toggle(target: KeyboardMode) =
             actions.onSwitchMode(if (mode == target) KeyboardMode.LETTERS else target)
         if (on("tb_calc")) item(R.drawable.ic_calc, null, mode == KeyboardMode.CALC) { toggle(KeyboardMode.CALC) }
+        if (on("tb_share")) item(R.drawable.ic_share, null, false) { actions.onShareApp() }
         item(R.drawable.ic_settings, null, false) { actions.onOpenAppSettings() }
         if (on("tb_emoji")) item(R.drawable.ic_emoji, null, mode == KeyboardMode.EMOJI) { toggle(KeyboardMode.EMOJI) }
         if (on("tb_clipboard")) item(R.drawable.ic_clipboard, null, mode == KeyboardMode.CLIPBOARD) { toggle(KeyboardMode.CLIPBOARD) }
@@ -255,13 +258,13 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         }
         val special = p.specialKeyColor
         line(middle,
-            key(null, R.drawable.ic_back, bg = special) { actions.onSwitchMode(KeyboardMode.LETTERS) },
+            key(null, R.drawable.ic_back, fg = backTint, bg = special) { actions.onSwitchMode(KeyboardMode.LETTERS) },
             charKey(digit(0)),
             key("@?!", bg = special) { actions.onSwitchMode(KeyboardMode.SYMBOLS) })
         val end = part(1f)
         line(end, deleteKey(1f))
-        line(end, key(if (on("arDigits")) "1234" else "١٢٣٤", bg = special) {
-            KeyboardPrefs.setInt(context, "arDigits", if (on("arDigits")) 0 else 1)
+        line(end, key(if (on("arDigits", false)) "1234" else "١٢٣٤", bg = special) {
+            KeyboardPrefs.setInt(context, "arDigits", if (on("arDigits", false)) 0 else 1)
             actions.onSwitchMode(KeyboardMode.NUMPAD)
         })
         line(end, key("␣", bg = special) { actions.onCommitText(" ") })
@@ -323,7 +326,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         })
         root.addView(tools)
         val bottom = row()
-        bottom.addView(key(null, R.drawable.ic_back, bg = p.specialKeyColor) { actions.onSwitchMode(KeyboardMode.LETTERS) })
+        bottom.addView(key(null, R.drawable.ic_back, fg = backTint, bg = p.specialKeyColor) { actions.onSwitchMode(KeyboardMode.LETTERS) })
         bottom.addView(key("C", bg = p.specialKeyColor) { expression = ""; show() })
         // الحذف: ضغطة تمسح رقماً، والضغط المطول يمسح الكل، وبعد الإرسال يمسح ما أُرسل
         val delete = key("⌫", bg = p.specialKeyColor, onHold = {
@@ -431,7 +434,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
 
         // الشريط السفلي: رجوع من اليسار، الأقسام بالمنتصف، وزر حذف أصغر من اليمين
         val bar = row()
-        bar.addView(key(null, R.drawable.ic_back, bg = p.specialKeyColor, height = dp(38)) {
+        bar.addView(key(null, R.drawable.ic_back, fg = backTint, bg = p.specialKeyColor, height = dp(38)) {
             actions.onSwitchMode(KeyboardMode.LETTERS)
         }, LinearLayout.LayoutParams(dp(44), dp(38)))
         val strip = LinearLayout(context)
@@ -657,7 +660,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         if (mode == KeyboardMode.LETTERS || mode == KeyboardMode.DECOR) {
             addView(key(if (arabic) "@؟!" else "@?!", bg = special) { actions.onSwitchMode(KeyboardMode.SYMBOLS) })
         } else {
-            addView(key(null, R.drawable.ic_back, bg = special) { actions.onSwitchMode(KeyboardMode.LETTERS) })
+            addView(key(null, R.drawable.ic_back, fg = backTint, bg = special) { actions.onSwitchMode(KeyboardMode.LETTERS) })
         }
         addView(key("123", bg = special, hint = "☺", onHold = { actions.onSwitchMode(KeyboardMode.EMOJI) }) {
             actions.onSwitchMode(KeyboardMode.NUMPAD)

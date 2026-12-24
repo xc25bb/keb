@@ -546,6 +546,16 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         refresh()
     }
 
+    // يضع وصف التطبيق ورابطه في خانة الكتابة جاهزاً للإرسال
+    override fun onShareApp() {
+        if (isPassword()) return
+        val link = Links.APP_LINK
+        val text = "جرّب كيبورد الذهبي ⌨️✨\nكيبورد عربي سريع وأنيق بالزخرفة والترجمة والحاسبة والإيموجي." +
+            (if (link.isNotEmpty()) "\n$link" else "")
+        currentInputConnection?.commitText(text, 1)
+        if (link.isEmpty()) voiceMessage("ضع رابط التطبيق في ملف Links.kt")
+    }
+
     override fun onPickKeyboard() {
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
     }
