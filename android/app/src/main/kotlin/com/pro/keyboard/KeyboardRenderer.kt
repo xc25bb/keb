@@ -354,9 +354,17 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
 
     // زر إيموجي: يستعمل خط الإيموجي المضاف إن وُجد
     private fun emojiKey(e: String, vars: List<String>?, tap: () -> Unit): FrameLayout {
-        val button = key(e, bg = p.backgroundColor, height = h + dp(6), vars = vars, soft = true, tap = tap)
+        val button = key(e, bg = p.backgroundColor, height = maxOf(h + dp(6), dp(54)), vars = vars, soft = true, tap = tap)
         // كل الإيموجي بحجم واحد كبير، حتى المركبة منها
-        (button.getChildAt(0) as? TextView)?.textSize = 32f
+        (button.getChildAt(0) as? TextView)?.textSize = 34f
+        if (vars != null) {
+            // مثلث صغير يدل على أن الإيموجي يقبل ألوان البشرة بالضغط المطول
+            button.addView(TextView(context).apply {
+                text = "◢"
+                textSize = 8f
+                setTextColor(p.subTextColor)
+            }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.RIGHT).apply { setMargins(0, 0, dp(5), dp(3)) })
+        }
         emojiFont(button)
         return button
     }
@@ -411,10 +419,11 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
                     if (first.startsWith("\u0001")) {
                         line.addView(TextView(context).apply {
                             text = first.drop(1)
-                            textSize = 13f
+                            textSize = 14f
                             gravity = Gravity.RIGHT
-                            setTextColor(p.subTextColor)
-                            setPadding(dp(8), dp(8), dp(8), dp(2))
+                            setTextColor(p.accentColor)
+                            setTypeface(typeface, Typeface.BOLD)
+                            setPadding(dp(10), dp(10), dp(10), dp(4))
                         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                         return line
                     }
@@ -507,7 +516,10 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         }
         val chips = words.mapIndexed { i, w -> chip(w, i == 0) { actions.onPickSuggestion(w) } }.toMutableList()
         chips.addAll(minOf(1, chips.size), emojis.map { e ->
-            chip(e, false) { actions.onPickEmoji(e) }.also { c -> EmojiFont.typeface(context)?.let { c.typeface = it } }
+            chip(e, false) { actions.onPickEmoji(e) }.also { c ->
+                c.textSize = 24f
+                EmojiFont.typeface(context)?.let { c.typeface = it }
+            }
         })
         if (clip != null) {
             chips.add(0, chip("📋 " + clip.replace('\n', ' ').take(24), true) { actions.onPasteClip() })

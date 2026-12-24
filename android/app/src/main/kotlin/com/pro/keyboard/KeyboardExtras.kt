@@ -131,10 +131,26 @@ object KeyboardExtras {
         "💼" to "💼 👓 🕶️ 👔 👕 👖 🧥 👗 👠 👟 🧢 👑 💍 👜 🎒 ⌚ 💄 🧴 🧼 🪥 🛏️ 🛋️ 🚪 🪟 🚿 🔧 🔨 🪛 ⚙️ 🧲 💊 💉 🩺 🔭 🔬 📡 🖨️ ⌨️ 🖱️ 💾 📀 🎥 📺 📻 🎙️ ⏰ ⏳ 🔦 🕯️ 🧯 🛒 ✉️ 📦 📅 📊 📎 ✂️ 🗑️"
     )
 
-    private val toneable = "👋 🤚 ✋ 👌 ✌️ 👍 👎 👏 🙌 🤲 🙏 💪 👈 👉 👆 👇 ✊ 👊 👶 👦 👧 👨 👩".split(" ")
+    private val toneRanges = listOf(0x261D..0x261D, 0x26F9..0x26F9, 0x270A..0x270D, 0x1F385..0x1F385,
+        0x1F3C2..0x1F3C4, 0x1F3C7..0x1F3C7, 0x1F3CA..0x1F3CC, 0x1F442..0x1F443, 0x1F446..0x1F450,
+        0x1F466..0x1F478, 0x1F47C..0x1F47C, 0x1F481..0x1F483, 0x1F485..0x1F487, 0x1F48F..0x1F48F,
+        0x1F491..0x1F491, 0x1F4AA..0x1F4AA, 0x1F574..0x1F575, 0x1F57A..0x1F57A, 0x1F590..0x1F590,
+        0x1F595..0x1F596, 0x1F645..0x1F647, 0x1F64B..0x1F64F, 0x1F6A3..0x1F6A3, 0x1F6B4..0x1F6B6,
+        0x1F6C0..0x1F6C0, 0x1F6CC..0x1F6CC, 0x1F90C..0x1F90C, 0x1F90F..0x1F90F, 0x1F918..0x1F91F,
+        0x1F926..0x1F926, 0x1F930..0x1F939, 0x1F93C..0x1F93E, 0x1F977..0x1F977, 0x1F9B5..0x1F9B6,
+        0x1F9B8..0x1F9B9, 0x1F9BB..0x1F9BB, 0x1F9CD..0x1F9CF, 0x1F9D1..0x1F9DD, 0x1FAC3..0x1FAC5,
+        0x1FAF0..0x1FAF8)
 
-    fun tones(emoji: String): List<String>? = if (emoji !in toneable) null else
-        listOf(emoji) + listOf("🏻", "🏼", "🏽", "🏾", "🏿").map { emoji.replace("\uFE0F", "") + it }
+    // الإيموجي الذي يقبل ألوان البشرة: يُدرج اللون بعد الرمز الأول
+    fun tones(emoji: String): List<String>? {
+        if (emoji.isEmpty()) return null
+        val first = emoji.codePointAt(0)
+        if (first == 0x1F46A || first == 0x1F46F || toneRanges.none { first in it }) return null
+        if ((0x1F3FB..0x1F3FF).any { emoji.contains(String(Character.toChars(it))) }) return null
+        val rest = emoji.substring(Character.charCount(first)).removePrefix("\uFE0F")
+        val base = String(Character.toChars(first))
+        return listOf(emoji) + (0x1F3FB..0x1F3FF).map { base + String(Character.toChars(it)) + rest }
+    }
 
     val packs: List<Pair<String, String>> = listOf(
         "الكلاسيكي" to "😀 😂 🥰 😍 😘 😎 😢 😭 😡 👍",

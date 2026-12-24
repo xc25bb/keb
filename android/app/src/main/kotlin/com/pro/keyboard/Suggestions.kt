@@ -11,10 +11,35 @@ object Suggestions {
 قلب:❤️ 💕 💖|حب:😍 ❤️ 🥰|بحبك:❤️ 😘 🥰|ورد:🌹 🌸 🌷|وردة:🌹|ضحك:😂 🤣|هههه:😂 🤣 😆|حزين:😢 😞|زعلان:😔 😠|بكي:😭 😢|نار:🔥|قمر:🌙 🌝|شمس:☀️ 🌞|مطر:🌧️ ☔|قهوة:☕|شاي:🍵|اكل:🍽️ 🍔|بيتزا:🍕|كيك:🎂 🍰|ميلاد:🎂 🎉|مبروك:🎉 👏 🎊|عيد:🎉 🌙 🐑|رمضان:🌙 🕌 🏮|مسجد:🕌|دعاء:🤲|امين:🤲|شكرا:🙏 🌹|تمام:👍 👌|اوك:👌 👍|برافو:👏|سلام:👋 ✌️|باي:👋|صباح:☀️ 🌹 ☕|مساء:🌙 🌸|نوم:😴 🛌|تعبان:😩 🥱|مريض:🤒 😷|سيارة:🚗|سفر:✈️ 🧳|بيت:🏠|شغل:💼|مدرسة:🏫 📚|كتاب:📖|مصاري:💰 💵|هدية:🎁|تلفون:📱|قطة:🐱|كلب:🐶|اسد:🦁|كرة:⚽|فلسطين:🇵🇸|الاردن:🇯🇴|سوريا:🇸🇾|العراق:🇮🇶|مصر:🇪🇬|السعودية:🇸🇦|لبنان:🇱🇧|اليمن:🇾🇪|love:❤️ 😍|heart:❤️ 💕|happy:😊 😄|sad:😢 😞|lol:😂 🤣|fire:🔥|ok:👌 👍|thanks:🙏|coffee:☕|pizza:🍕|car:🚗|home:🏠|sun:☀️|moon:🌙|flower:🌸 🌹|party:🎉 🥳|birthday:🎂 🎉|sleep:😴|cool:😎|cry:😭|angry:😡
 """.trim().split("|").associate { it.substringBefore(":") to it.substringAfter(":") }
 
-    fun emojis(word: String): List<String> {
-        val key = word.lowercase().replace('أ', 'ا').replace('إ', 'ا')
-        val found = emojiWords[key] ?: emojiWords[key.removePrefix("ال")]
-        return found?.split(" ") ?: emptyList()
+    private val extraArabic: Map<String, String> = "مبسوط:😊 😄|فرحان:😄 🥳|ضحكة:😁 😂|بكاء:😭 😢|دموع:😢 😭|غضب:😡 🤬|زعل:😔 😞|خايف:😨 😱|خوف:😱 😨|مصدوم:😲 😱|تفكير:🤔|نايم:😴|نعسان:🥱 😴|مريض:🤒 🤧|كمامة:😷|برد:🥶|حر:🥵|خجل:😳|حب:❤️ 😍|عشق:😍 💘|قبلة:😘 💋|حضن:🤗|احبك:❤️ 😘|وحشتني:🥺 💔|مرحبا:👋 😊|اهلا:👋 🌹|تحية:🫡 👋|عفوا:🙏|لا:🙅 ❌|نعم:✅ 👍|اكيد:💯 👍|ممتاز:👌 💯|رائع:🤩 👏|ممنوع:🚫 ⛔|تحذير:⚠️|خطر:⚠️ ☠️|سؤال:❓ 🤔|مهم:❗ ⚠️|فكرة:💡|قوة:💪|فوز:🏆 🥇|بطل:🏆 💪|جائزة:🏆 🥇|نجمة:⭐ 🌟|ذهب:🥇 💰|فلوس:💰 💵|مال:💰 💵|بنك:🏦|طيارة:✈️|قطار:🚆|باص:🚌|دراجة:🚲|سفينة:🚢|مدينة:🏙️|بحر:🌊 🏖️|شاطئ:🏖️|جبل:⛰️|ثلج:❄️ ⛄|رعد:⚡ ⛈️|ريح:💨|شجرة:🌳|وردة:🌹|زهرة:🌸 🌼|ليل:🌙 ✨|نجوم:⭐ ✨|كوكب:🪐|ارض:🌍|فضاء:🚀 🪐|حصان:🐴|بقرة:🐮|خروف:🐑|جمل:🐪|فيل:🐘|نمر:🐯|قرد:🐵|دجاجة:🐔|عصفور:🐦|سمكة:🐟|حوت:🐳|فراشة:🦋|نحلة:🐝|ثعبان:🐍|تفاح:🍎|موز:🍌|برتقال:🍊|عنب:🍇|بطيخ:🍉|فراولة:🍓|خبز:🍞|جبن:🧀|بيض:🥚|لحم:🥩|دجاج:🍗|برغر:🍔|بطاطا:🍟|سمك:🐟 🍣|رز:🍚|شوربة:🍲|حلوى:🍰 🍬|شوكولاتة:🍫|بوظة:🍦|عصير:🧃|ماء:💧 🚰|حليب:🥛|مشروب:🥤|ملعب:🏟️|لعبة:🎮|موسيقى:🎵 🎶|اغنية:🎤 🎶|فيلم:🎬|كاميرا:📷|صورة:📸 🖼️|هاتف:📱 ☎️|كمبيوتر:💻|لابتوب:💻|انترنت:🌐 📶|بطارية:🔋|مفتاح:🔑|قفل:🔒|رسالة:✉️ 💬|بريد:📧|كتاب:📖 📚|قلم:✏️ 🖊️|دراسة:📚 ✏️|نجاح:🎉 🏆|امتحان:📝|ساعة:⏰ ⌚|وقت:⏰ ⏳|تاريخ:📅|طبيب:🩺|دواء:💊|مستشفى:🏥|صلاة:🤲 🕌|قران:📖 🕌|الله:🤲 🕌|كعبة:🕋|هلال:🌙|علم:🏳️ 🚩|تاج:👑|خاتم:💍|بالون:🎈|ضيف:🤝|صديق:🤝 👫|اخي:🤝|امي:❤️ 👩|ابي:❤️ 👨|طفل:👶|عروس:👰|عريس:🤵|زواج:💍 👰|مباراة:⚽ 🏟️|هدف:⚽ 🥅|سباق:🏁|ضحك:😂 🤣|تصفيق:👏|دعوة:🤲|بركة:🤲|تهنئة:🎉 🎊"
+        .split("|").associate { it.substringBefore(":") to it.substringAfter(":") }
+
+    private fun learnedEmoji(context: Context) = context.getSharedPreferences("kb_emoji", Context.MODE_PRIVATE)
+
+    // يتذكر الإيموجي الذي تختاره بعد كل كلمة
+    fun learnEmoji(context: Context, word: String, emoji: String) {
+        val key = word.lowercase()
+        if (key.length < 2) return
+        val store = learnedEmoji(context)
+        val old = store.getString(key, "")!!.split(" ").filter { it.isNotEmpty() && it != emoji }
+        store.edit().putString(key, (listOf(emoji) + old).take(6).joinToString(" ")).apply()
+    }
+
+    // اقتراحات الإيموجي: ما تعلمه من اختياراتك أولاً، ثم العربي، ثم الإنجليزي من أسماء يونيكود
+    fun emojis(context: Context, word: String): List<String> {
+        if (word.isEmpty()) return emptyList()
+        val key = word.lowercase().replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').removePrefix("ال")
+        val result = LinkedHashSet<String>()
+        learnedEmoji(context).getString(word.lowercase(), null)?.split(" ")?.let { result.addAll(it) }
+        (emojiWords[key] ?: extraArabic[key])?.split(" ")?.let { result.addAll(it) }
+        if (result.size < 6 && key.length >= 2) {
+            extraArabic.entries.filter { it.key.startsWith(key) && key.length >= 3 }
+                .forEach { result.addAll(it.value.split(" ")) }
+            emojiWords.entries.filter { it.key.startsWith(key) && key.length >= 3 }
+                .forEach { result.addAll(it.value.split(" ")) }
+        }
+        if (result.size < 6 && key.all { it in 'a'..'z' }) result.addAll(EmojiKeywords.search(key))
+        return result.filter { it.isNotEmpty() }.take(8)
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences("kb_words", Context.MODE_PRIVATE)

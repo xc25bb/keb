@@ -192,7 +192,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
                     else -> emptyList()
                 }
                 val emojis = if (KeyboardPrefs.flag(this, "emojiSuggest"))
-                    Suggestions.emojis(word.ifEmpty { previous }) else emptyList()
+                    Suggestions.emojis(this, word.ifEmpty { previous }) else emptyList()
                 renderer.setSuggestions(words, emojis, pendingClip)
             }
         }
@@ -295,6 +295,8 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
 
     override fun onPickEmoji(emoji: String) {
         val space = if (currentWord().isEmpty()) "" else " "
+        val typedWord = currentWord().ifEmpty { previousWord() }
+        if (typedWord.isNotEmpty() && canLearn()) Suggestions.learnEmoji(this, typedWord, emoji)
         learnCurrent()
         currentInputConnection?.commitText("$space$emoji ", 1)
     }
@@ -344,7 +346,8 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         variantIndex = 0
         variantColumns = minOf(items.size, 7)
         val pad = (6 * density).toInt()
-        variantCell = minOf((40 * density).toInt(), (screen - pad * 2) / variantColumns)
+        val bigCells = items.any { it.codePointAt(0) > 0x2000 }
+        variantCell = minOf(((if (bigCells) 50 else 40) * density).toInt(), (screen - pad * 2) / variantColumns)
         val rows = (items.size + variantColumns - 1) / variantColumns
         val palette = KeyboardPrefs.getPalette(this)
         val grid = GridLayout(this).apply {
@@ -361,7 +364,9 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
         variantViews = items.map { item ->
             TextView(this).apply {
                 text = item
-                textSize = 19f
+                val isEmoji = item.codePointAt(0) > 0x2000
+                textSize = if (isEmoji) 30f else 19f
+                if (isEmoji) EmojiFont.typeface(this@ProKeyboardService)?.let { typeface = it }
                 gravity = Gravity.CENTER
                 setTextColor(palette.textColor)
                 grid.addView(this, ViewGroup.LayoutParams(variantCell, variantCell))
