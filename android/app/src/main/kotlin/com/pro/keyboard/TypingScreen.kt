@@ -41,6 +41,7 @@ internal fun MainActivity.typingPage(body: LinearLayout) {
         toggle(R.drawable.ic_check, "اقتراح الكلمات", "suggest")
         toggle(R.drawable.ic_emoji, "اقتراح الإيموجي", "emojiSuggest")
         toggle(R.drawable.ic_check, "تصحيح إملائي عربي", "spell")
+        toggle(R.drawable.ic_lock, "إيقاف حفظ المنسوخ تلقائياً", "clipLock", false)
         toggle(R.drawable.ic_eye, "وضع التخفي (لا يتعلم ولا يحفظ)", "incognito", false)
         toggle(R.drawable.ic_shift, "حرف كبير أول الجملة", "autoCaps", false)
         toggle(R.drawable.ic_space, "مسافتان تضعان نقطة", "doubleSpace")

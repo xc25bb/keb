@@ -66,8 +66,20 @@ object KeyboardPrefs {
         else -> 9.5f
     }
 
-    fun getThemeId(context: Context): Int =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt("theme", 0)
+    // الثيم التلقائي: حسب وضع الجوال أو حسب الوقت، وإلا فالثيم الذي اخترته
+    fun getThemeId(context: Context): Int {
+        val store = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val auto = store.getInt("autoTheme", 0)
+        if (auto == 0) return store.getInt("theme", 0)
+        val night = if (auto == 1) {
+            (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        } else {
+            val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            hour < 6 || hour >= 18
+        }
+        return if (night) store.getInt("nightTheme", 11) else store.getInt("dayTheme", 0)
+    }
 
     fun setThemeId(context: Context, themeId: Int) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putInt("theme", themeId).apply()

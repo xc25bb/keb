@@ -84,6 +84,8 @@ object Suggestions {
         }
     }
 
+    fun hijriDate(): String = hijri().firstOrNull() ?: ""
+
     private fun hijri(): List<String> {
         if (android.os.Build.VERSION.SDK_INT < 24) return emptyList()
         val months = listOf("محرم", "صفر", "ربيع الأول", "ربيع الآخر", "جمادى الأولى", "جمادى الآخرة", "رجب",

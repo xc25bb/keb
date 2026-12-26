@@ -64,6 +64,12 @@ internal fun MainActivity.settingsPage(body: LinearLayout) {
         choice(R.drawable.ic_size, "حجم الكيبورد", sizes, listOf(0, 1, 2),
             KeyboardPrefs.getKeyboardSize(self)) { KeyboardPrefs.setKeyboardSize(self, it) }
         toggle(R.drawable.ic_decor, "الحركات والتأثيرات", "anim")
+        choice(R.drawable.ic_palette, "الثيم التلقائي", listOf("متوقف", "حسب وضع الجوال", "حسب الوقت"),
+            listOf(0, 1, 2), KeyboardPrefs.getInt(self, "autoTheme", 0)) { KeyboardPrefs.setInt(self, "autoTheme", it) }
+        choice(R.drawable.ic_palette, "ثيم النهار", KeyboardPrefs.themes.map { it.name },
+            KeyboardPrefs.themes.map { it.id }, KeyboardPrefs.getInt(self, "dayTheme", 0)) { KeyboardPrefs.setInt(self, "dayTheme", it) }
+        choice(R.drawable.ic_palette, "ثيم الليل", KeyboardPrefs.themes.map { it.name },
+            KeyboardPrefs.themes.map { it.id }, KeyboardPrefs.getInt(self, "nightTheme", 11)) { KeyboardPrefs.setInt(self, "nightTheme", it) }
         choice(R.drawable.ic_palette, "نعومة الأزرار", listOf("خفيفة", "ناعمة", "دائرية"),
             listOf(6, 12, 22), KeyboardPrefs.getInt(self, "radius", 12)) { KeyboardPrefs.setInt(self, "radius", it) }
     }
@@ -96,7 +102,7 @@ internal fun MainActivity.settingsPage(body: LinearLayout) {
     heading(body, "بياناتي")
     group(body).apply {
         item(R.drawable.ic_clipboard, "الجمل المستخدمة") {
-            listDialog("الجمل المستخدمة", KeyboardPrefs.getPhrases(self)) { KeyboardPrefs.setPhrases(self, it) }
+            listDialog("الجمل (يمكنك استعمال {التاريخ} {الوقت} {اليوم} {الهجري})", KeyboardPrefs.getPhrases(self)) { KeyboardPrefs.setPhrases(self, it) }
         }
         item(R.drawable.ic_enter, "اختصارات النصوص") {
             listDialog("اختصارات النصوص (اختصار=النص)", Shortcuts.all(self)) { Shortcuts.save(self, it) }
@@ -111,6 +117,12 @@ internal fun MainActivity.settingsPage(body: LinearLayout) {
                 list.forEach { editor.putInt(it, 5) }
                 editor.apply()
             }
+        }
+        item(R.drawable.ic_lock, "حذف خزنة الحافظة") {
+            AlertDialog.Builder(self).setTitle("حذف الخزنة")
+                .setMessage("ستُحذف كل النصوص المحفوظة بالخزنة والرمز نهائياً.")
+                .setPositiveButton("حذف") { _, _ -> Vault.reset(self); toast("تم حذف الخزنة") }
+                .setNegativeButton("إلغاء", null).show()
         }
         item(R.drawable.ic_back, "إعادة ضبط الإعدادات") {
             AlertDialog.Builder(self).setTitle("إعادة الضبط")

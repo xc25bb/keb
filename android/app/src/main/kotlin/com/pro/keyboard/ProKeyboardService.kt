@@ -119,6 +119,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
     override fun onFinishInputView(finishingInput: Boolean) {
         recognizer?.destroy()
         recognizer = null
+        Vault.lock()
         onHidePreview()
         deleteController.release()
         super.onFinishInputView(finishingInput)
@@ -426,7 +427,7 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
             val token = lineBeforeCursor().substringAfterLast(' ')
             Shortcuts.expand(this, token)?.let { full ->
                 currentInputConnection?.deleteSurroundingText(token.length, 0)
-                currentInputConnection?.commitText(full, 1)
+                currentInputConnection?.commitText(Templates.expand(full), 1)
             }
         }
         val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString() ?: ""
@@ -559,6 +560,68 @@ class ProKeyboardService : InputMethodService(), KeyboardActions {
             (if (link.isNotEmpty()) "\n$link" else "")
         currentInputConnection?.commitText(text, 1)
         if (link.isEmpty()) voiceMessage("ضع رابط التطبيق في ملف Links.kt")
+    }
+
+    private fun ctrlKey(code: Int, shift: Boolean) {
+        val meta = KeyEvent.META_CTRL_ON or (if (shift) KeyEvent.META_SHIFT_ON else 0)
+        val now = android.os.SystemClock.uptimeMillis()
+        currentInputConnection?.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, meta))
+        currentInputConnection?.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, meta))
+    }
+
+    override fun onEdit(action: String) {
+        val connection = currentInputConnection ?: return
+        when (action) {
+            "selectAll" -> connection.performContextMenuAction(android.R.id.selectAll)
+            "copy" -> connection.performContextMenuAction(android.R.id.copy)
+            "cut" -> connection.performContextMenuAction(android.R.id.cut)
+            "paste" -> connection.performContextMenuAction(android.R.id.paste)
+            "undo" -> ctrlKey(KeyEvent.KEYCODE_Z, false)
+            "redo" -> ctrlKey(KeyEvent.KEYCODE_Z, true)
+            "home" -> sendDownUpKeyEvents(KeyEvent.KEYCODE_MOVE_HOME)
+            "end" -> sendDownUpKeyEvents(KeyEvent.KEYCODE_MOVE_END)
+            "delWord" -> {
+                val line = lineBeforeCursor()
+                val trimmed = line.trimEnd()
+                val word = trimmed.takeLastWhile { !it.isWhitespace() }
+                connection.deleteSurroundingText(line.length - trimmed.length + word.length, 0)
+            }
+        }
+    }
+
+    // أدوات النص تعمل على النص المحدد، وإن لم يوجد فعلى السطر الحالي
+    override fun onTextTool(op: String) {
+        val connection = currentInputConnection ?: return
+        if (isPassword()) return
+        val selected = connection.getSelectedText(0)?.toString()
+        val hasSelection = !selected.isNullOrEmpty()
+        val source = if (hasSelection) selected!! else lineBeforeCursor()
+        if (source.isEmpty()) {
+            voiceMessage("اكتب نصاً أو حدده أولاً")
+            return
+        }
+        if (op == "count") {
+            val words = source.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
+            voiceMessage("${source.length} حرف، $words كلمة، المتبقي من 280: ${280 - source.length}")
+            return
+        }
+        val result = when (op) {
+            "tashkeel" -> source.replace(Regex("[\\u064B-\\u065F\\u0670\\u06D6-\\u06ED]"), "")
+            "tatweel" -> source.replace("ـ", "")
+            "reverse" -> StringBuilder(source).reverse().toString()
+            "upper" -> source.uppercase()
+            "lower" -> source.lowercase()
+            "title" -> source.split(" ").joinToString(" ") { it.lowercase().replaceFirstChar { c -> c.uppercase() } }
+            "spaces" -> source.replace(Regex("[ \\t]+"), " ").trim()
+            "digits" -> if (source.any { it in '0'..'9' }) {
+                source.map { if (it in '0'..'9') "٠١٢٣٤٥٦٧٨٩"[it - '0'] else it }.joinToString("")
+            } else {
+                source.map { val i = "٠١٢٣٤٥٦٧٨٩".indexOf(it); if (i >= 0) '0' + i else it }.joinToString("")
+            }
+            else -> source
+        }
+        if (!hasSelection) connection.deleteSurroundingText(source.length, 0)
+        connection.commitText(result, 1)
     }
 
     override fun onPickKeyboard() {

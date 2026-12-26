@@ -31,7 +31,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-enum class KeyboardMode { LETTERS, SYMBOLS, SYMBOLS_MORE, NUMPAD, EMOJI, CLIPBOARD, DECOR, CALC }
+enum class KeyboardMode { LETTERS, SYMBOLS, SYMBOLS_MORE, NUMPAD, EMOJI, CLIPBOARD, DECOR, CALC, EDIT }
 
 interface KeyboardActions {
     fun onCommitText(text: String)
@@ -57,6 +57,8 @@ interface KeyboardActions {
     fun onPickEmoji(emoji: String)
     fun onToggleTranslate()
     fun onVoice()
+    fun onEdit(action: String)
+    fun onTextTool(op: String)
     fun onShareApp()
     fun onPasteClip()
     fun onDismissSuggestions()
@@ -80,6 +82,11 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
     private var expression = ""
     private var lastSent = ""
     private var confirmClear = false
+    private var pinBuffer = ""
+    private var pinFirst: String? = null
+    private var pinMessage = ""
+    private var confirmReset = false
+    private var editTab = 0
     private var lastSuggestionKey = "||null"
     private var clipTab = 0
     private var menuFor: String? = null
@@ -127,6 +134,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
             KeyboardMode.EMOJI -> emojis(root)
             KeyboardMode.CLIPBOARD -> clipboard(root)
             KeyboardMode.CALC -> calculator(root)
+            KeyboardMode.EDIT -> editPanel(root)
         }
         if (mode == KeyboardMode.CLIPBOARD) {
             root.addView(clipboardBar())
@@ -168,6 +176,7 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
             actions.onSwitchMode(if (mode == target) KeyboardMode.LETTERS else target)
         if (on("tb_calc")) item(R.drawable.ic_calc, null, mode == KeyboardMode.CALC) { toggle(KeyboardMode.CALC) }
         if (on("tb_share")) item(R.drawable.ic_share, null, false) { actions.onShareApp() }
+        if (on("tb_edit")) item(R.drawable.ic_edit, null, mode == KeyboardMode.EDIT) { toggle(KeyboardMode.EDIT) }
         item(R.drawable.ic_settings, null, false) { actions.onOpenAppSettings() }
         if (on("tb_emoji")) item(R.drawable.ic_emoji, null, mode == KeyboardMode.EMOJI) { toggle(KeyboardMode.EMOJI) }
         if (on("tb_clipboard")) item(R.drawable.ic_clipboard, null, mode == KeyboardMode.CLIPBOARD) { toggle(KeyboardMode.CLIPBOARD) }
@@ -541,15 +550,149 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
         top.addView(line)
     }
 
+    private fun editPanel(root: LinearLayout) {
+        val tabs = row()
+        listOf("تحرير", "أدوات النص").forEachIndexed { i, title ->
+            tabs.addView(key(title, bg = if (editTab == i) p.specialKeyColor else p.backgroundColor, height = dp(36)) {
+                editTab = i
+                actions.onRefresh()
+            })
+        }
+        root.addView(tabs)
+        val grid = if (editTab == 0) listOf(
+            listOf("تحديد الكل" to "selectAll", "نسخ" to "copy", "قص" to "cut"),
+            listOf("لصق" to "paste", "تراجع" to "undo", "إعادة" to "redo"),
+            listOf("حذف كلمة" to "delWord", "بداية السطر" to "home", "نهاية السطر" to "end")
+        ) else listOf(
+            listOf("حذف التشكيل" to "tashkeel", "حذف التطويل" to "tatweel", "عكس النص" to "reverse"),
+            listOf("عدّاد الأحرف" to "count", "مسافات زائدة" to "spaces", "تبديل الأرقام" to "digits"),
+            listOf("ABC كبيرة" to "upper", "abc صغيرة" to "lower", "Aa عنوان" to "title")
+        )
+        val rowHeight = (h * 0.85f).toInt()
+        grid.forEach { cells ->
+            val line = row()
+            cells.forEach { (title, op) ->
+                line.addView(key(title, bg = p.keyColor, height = rowHeight) {
+                    if (editTab == 0) actions.onEdit(op) else actions.onTextTool(op)
+                })
+            }
+            root.addView(line)
+        }
+    }
+
+    // لوحة إدخال الرمز
+    private fun pinPad(root: LinearLayout, title: String, submit: (String) -> Unit) {
+        val message = card(pinMessage.ifEmpty { title }, p.backgroundColor, p.subTextColor) {}
+        message.gravity = Gravity.CENTER
+        root.addView(message)
+        fun dots() = if (pinBuffer.isEmpty()) "—" else "●".repeat(pinBuffer.length)
+        val display = card(dots(), p.keyColor, p.textColor) {}
+        display.textSize = 22f
+        display.gravity = Gravity.CENTER
+        root.addView(display)
+        listOf("1 2 3", "4 5 6", "7 8 9", "⌫ 0 ✓").forEach { keys ->
+            val line = row()
+            keys.split(" ").forEach { k ->
+                val digit = k.all { it.isDigit() }
+                line.addView(key(k, bg = if (digit) p.keyColor else if (k == "✓") p.accentColor else p.specialKeyColor,
+                    fg = if (k == "✓") Color.WHITE else p.textColor, height = dp(40)) {
+                    when {
+                        k == "⌫" -> pinBuffer = pinBuffer.dropLast(1)
+                        k == "✓" -> submit(pinBuffer)
+                        pinBuffer.length < 8 -> pinBuffer += k
+                    }
+                    display.text = dots()
+                })
+            }
+            root.addView(line)
+        }
+    }
+
+    private fun vaultPanel(root: LinearLayout) {
+        if (!Vault.exists(context)) {
+            pinPad(root, if (pinFirst == null) "اختر رمزاً من 4 إلى 8 أرقام لخزنة الحافظة" else "أعد إدخال الرمز للتأكيد") { entered ->
+                val first = pinFirst
+                pinBuffer = ""
+                when {
+                    entered.length < 4 -> pinMessage = "الرمز أقل من 4 أرقام"
+                    first == null -> { pinFirst = entered; pinMessage = "" }
+                    first == entered -> { Vault.create(context, entered); pinFirst = null; pinMessage = "" }
+                    else -> { pinFirst = null; pinMessage = "الرمزان غير متطابقين، ابدأ من جديد" }
+                }
+                actions.onRefresh()
+            }
+            return
+        }
+        if (!Vault.isUnlocked()) {
+            if (confirmReset) {
+                root.addView(card("سيتم حذف كل محتوى الخزنة نهائياً لأن الرمز لا يمكن استرجاعه", p.backgroundColor, p.textColor) {})
+                val line = row()
+                line.addView(key("إلغاء", bg = p.specialKeyColor) { confirmReset = false; actions.onRefresh() })
+                line.addView(key("حذف الخزنة", weight = 2f, bg = Color.parseColor("#D93025"), fg = Color.WHITE) {
+                    Vault.reset(context)
+                    confirmReset = false
+                    pinMessage = ""
+                    actions.onRefresh()
+                })
+                root.addView(line)
+                return
+            }
+            pinPad(root, "أدخل الرمز لفتح الخزنة") { entered ->
+                pinBuffer = ""
+                pinMessage = if (Vault.unlock(context, entered)) "" else Vault.message()
+                actions.onRefresh()
+            }
+            root.addView(key("نسيت الرمز؟", bg = p.backgroundColor, fg = p.subTextColor, height = dp(32)) {
+                confirmReset = true
+                actions.onRefresh()
+            }, LinearLayout.LayoutParams(-1, dp(32)))
+            return
+        }
+        val controls = row()
+        controls.addView(key("قفل الآن", bg = p.specialKeyColor, height = dp(38)) {
+            Vault.lock()
+            actions.onRefresh()
+        })
+        controls.addView(key("إضافة آخر منسوخ", weight = 2f, bg = p.accentColor, fg = Color.WHITE, height = dp(38)) {
+            ClipboardStore.getAll().firstOrNull()?.let { Vault.add(context, it) }
+            actions.onRefresh()
+        })
+        root.addView(controls)
+        val list = column().apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        val saved = Vault.items()
+        saved.forEach { text ->
+            val line = row()
+            line.addView(TextView(context).apply {
+                this.text = text
+                textSize = 15f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.MIDDLE
+                gravity = Gravity.CENTER
+                setTextColor(p.textColor)
+                setOnClickListener { actions.onVibrate(); actions.onCommitText(text) }
+            }, LinearLayout.LayoutParams(0, dp(42), 1f))
+            line.addView(key(null, R.drawable.ic_trash, bg = p.backgroundColor, fg = p.textColor, height = dp(40)) {
+                Vault.remove(context, text)
+                actions.onRefresh()
+            }, LinearLayout.LayoutParams(dp(40), dp(40)))
+            list.addView(line)
+        }
+        if (saved.isEmpty()) list.addView(card("الخزنة فارغة. انسخ نصاً واضغط إضافة آخر منسوخ", p.backgroundColor, p.subTextColor) {})
+        root.addView(ScrollView(context).apply { addView(list) }, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, (h + dp(6)) * 3 - dp(8)))
+    }
+
     private fun clipboard(root: LinearLayout) {
         ClipboardStore.load(context)
         val tabs = row()
-        val titles = listOf("الحافظة", "الجمل المستخدمة", "مزخرفة 🔥", "حب")
+        val titles = listOf("الحافظة", "الجمل المستخدمة", "مزخرفة 🔥", "حب", "🔒")
         titles.indices.reversed().forEach { i ->
             val tab = column()
             tab.addView(key(titles[i], bg = p.backgroundColor, height = dp(38)) {
                 clipTab = i
                 menuFor = null
+                pinBuffer = ""
+                pinMessage = ""
                 actions.onRefresh()
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)))
             tab.addView(View(context).apply {
@@ -559,6 +702,10 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
                 if (i == 1) 1.5f else 1f))
         }
         root.addView(tabs)
+        if (clipTab == 4) {
+            vaultPanel(root)
+            return
+        }
 
         val items = when (clipTab) {
             0 -> ClipboardStore.getAll()
@@ -593,7 +740,10 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
                 ellipsize = TextUtils.TruncateAt.MIDDLE
                 gravity = Gravity.CENTER
                 setTextColor(p.textColor)
-                setOnClickListener { actions.onVibrate(); actions.onCommitText(text) }
+                setOnClickListener {
+                    actions.onVibrate()
+                    actions.onCommitText(if (clipTab == 1) Templates.expand(text) else text)
+                }
             }, LinearLayout.LayoutParams(0, dp(42), 1f))
             list.addView(line)
             if (menuFor == text && clipTab < 2) {
@@ -604,6 +754,16 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
                     actions.onRefresh()
                 })
                 if (clipTab == 0) {
+                    menu.addView(key("نقل للخزنة", bg = p.specialKeyColor, height = dp(36)) {
+                        if (Vault.isUnlocked()) {
+                            Vault.add(context, text)
+                            ClipboardStore.remove(text)
+                        } else {
+                            clipTab = 4
+                        }
+                        menuFor = null
+                        actions.onRefresh()
+                    })
                     menu.addView(key("حفظ كجملة", bg = p.specialKeyColor, height = dp(36)) {
                         KeyboardPrefs.setPhrases(context, KeyboardPrefs.getPhrases(context) + text)
                         menuFor = null
@@ -641,11 +801,11 @@ class KeyboardRenderer(private val context: Context, private val actions: Keyboa
                 actions.onRefresh()
             })
         } else {
-            val locked = KeyboardPrefs.flag(context, "clipLock", false)
+            val locked = Vault.isUnlocked()
             icon(R.drawable.ic_trash, p.textColor) { confirmClear = true; actions.onRefresh() }
             icon(R.drawable.ic_settings, p.textColor) { actions.onOpenAppSettings() }
             icon(R.drawable.ic_lock, if (locked) p.accentColor else p.textColor) {
-                KeyboardPrefs.setInt(context, "clipLock", if (locked) 0 else 1)
+                clipTab = 4
                 actions.onRefresh()
             }
             icon(R.drawable.ic_plus, p.textColor) { actions.onAddPhrase() }
